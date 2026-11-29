@@ -1,0 +1,15 @@
+{
+  "cli": { "version": ">= 12.0.0" },
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://lingogo.stei.site/api",
+        "EXPO_PUBLIC_INTEGRATION_URL": "",
+        "EXPO_PUBLIC_HISTORY_API_KEY": "",
+        "EXPO_PUBLIC_EDVANTA_API_KEY": ""
+      }
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "LingoGo",
+    "slug": "lingogo-app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0E6E62"
+    },
+    "android": {
+      "package": "id.stei.lingogo",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0E6E62"
+      }
+    },
+    "plugins": ["expo-secure-store", "expo-status-bar", "expo-font"]
+  }
+}
