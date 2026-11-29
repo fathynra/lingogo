@@ -47,8 +47,8 @@ __tests__/                  52 tes Jest
 
 ## Layar dan navigasi
 
-Sebelum login memakai stack. Sesudah login ada dua tab, Cari dan Pengaturan, dengan satu
-stack di dalam tab Cari.
+Sebelum login memakai stack. Sesudah login ada tiga tab — Cari, Belajar, Pengaturan —
+dengan satu stack di dalam tab Cari.
 
 | Layar | Isi | Form & validasi |
 |---|---|---|
@@ -57,11 +57,11 @@ stack di dalam tab Cari.
 | Daftar | Nama, email, kata sandi | Nama maks. 100, email valid maks. 150, kata sandi 8–72 |
 | Cari (tab) | Sapaan, kolom pencarian di dalam kepala hijau, hasil dengan provinsi | Pencarian maks. 60 karakter |
 | Frasa | Chip bahasa daerah, kategori buka-tutup bertitik warna, kartu frasa | – |
-| Lanjut belajar | Jejak sejarah dan kelas untuk destinasi itu | – |
+| Belajar (tab) | Jejak sejarah dan kelas untuk destinasi terakhir, atau untuk kota yang dibuka dari layar Frasa | – |
 | Pengaturan (tab) | Profil, pilihan bahasa, keluar dengan konfirmasi | – |
 
 Kota yang dibuka disimpan sebagai `default_city` lewat `PATCH /users/me/preferences`,
-jadi layar Lanjut belajar tahu destinasi terakhir tanpa harus memilih ulang.
+jadi tab Belajar tahu destinasi terakhir tanpa harus memilih ulang.
 
 ## Bahasa
 
@@ -72,7 +72,7 @@ sebagai parameter `ui` dan `pron` ke setiap permintaan API.
 
 ## Integrasi kelompok lain
 
-Layar Lanjut belajar memakai satu endpoint per kelompok, tidak tumpang tindih:
+Tab Belajar memakai satu endpoint per kelompok, tidak tumpang tindih:
 
 | Kelompok | Endpoint | Dipakai untuk |
 |---|---|---|
@@ -135,7 +135,7 @@ npm test
 | 6 | Cari kota tidak ada | Ketik "london" | "Maaf, kota yang Anda cari tidak ada di database." | |
 | 7 | Lihat frasa | Pilih Surabaya, buka kategori Salam | Kartu frasa: istilah daerah, pelafalan, arti | |
 | 8 | Ganti bahasa kota | Pilih chip bahasa kedua | Frasa dimuat ulang dalam bahasa itu | |
-| 9 | Lanjut belajar | Tekan tombol di bawah daftar kategori | Seksi sejarah dan seksi kelas terisi | |
+| 9 | Lanjut belajar | Tekan tombol di bawah daftar kategori, atau buka tab Belajar | Seksi sejarah dan seksi kelas terisi | |
 | 10 | Kelompok lain mati | Matikan jaringan ke mitra | Kartu pemberitahuan di seksi itu, seksi lain tetap terisi, aplikasi tidak berhenti | |
 | 11 | Ganti bahasa antarmuka | Pengaturan → English | Seluruh teks, label tab, arti, dan pelafalan berganti ke Inggris | |
 | 12 | Keluar | Pengaturan → Keluar → Keluar | Kembali ke Landing, sesi terhapus | |

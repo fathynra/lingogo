@@ -3,7 +3,7 @@ import React from 'react';
 import { Image, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { HeroButton } from '../components/ui';
+import { HeroButton, MAP_RATIO } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { t } from '../i18n';
 import { colors, gradient, type } from '../theme';
@@ -21,12 +21,19 @@ export default function LandingScreen({ navigation }) {
       end={{ x: 0, y: 1 }}
       style={{ flex: 1 }}
     >
+      {/* Peta utuh, tidak terpotong: lebar penuh dengan rasio aslinya. */}
       <Image
         source={MAP}
-        resizeMode="cover"
+        resizeMode="contain"
         pointerEvents="none"
         style={{
-          position: 'absolute', left: 0, right: 0, top: '42%', height: 220, opacity: 0.16,
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          top: '38%',
+          width: '100%',
+          aspectRatio: MAP_RATIO,
+          opacity: 0.16,
         }}
       />
 

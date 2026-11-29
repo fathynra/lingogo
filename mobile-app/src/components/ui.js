@@ -15,15 +15,25 @@ export function Screen({ children, style }) {
   return <View style={[{ flex: 1, backgroundColor: colors.bg }, style]}>{children}</View>;
 }
 
+// Peta aslinya 1600x637. Dipakai utuh dengan `contain` supaya kepulauannya tidak
+// terpotong, lalu tingginya mengikuti lebar layar.
+export const MAP_RATIO = 1600 / 637;
+
 /** Peta Nusantara sebagai cap air di atas gradien hijau, seperti di Figma. */
-function MapWatermark({ bottom }) {
+function MapWatermark() {
   return (
     <Image
       source={MAP}
-      resizeMode="cover"
+      resizeMode="contain"
       pointerEvents="none"
       style={{
-        position: 'absolute', left: 0, right: 0, bottom, height: 150, opacity: 0.16,
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: '100%',
+        aspectRatio: MAP_RATIO,
+        opacity: 0.16,
       }}
     />
   );
@@ -42,7 +52,7 @@ export function GreenHeader({ children, style }) {
       end={gradient.end}
       style={[styles.header, { paddingTop: insets.top + 14 }, style]}
     >
-      <MapWatermark bottom={0} />
+      <MapWatermark />
       <View>{children}</View>
     </LinearGradient>
   );

@@ -67,15 +67,22 @@ function MainTabs() {
           paddingTop: 8,
           paddingBottom: 10,
         },
-        tabBarIcon: ({ focused }) => (
-          <TabIcon name={route.name === 'Cari' ? 'search' : 'settings-sharp'} focused={focused} />
-        ),
+        tabBarIcon: ({ focused }) => {
+          const icon = route.name === 'Cari' ? 'search'
+            : route.name === 'Belajar' ? 'book' : 'settings-sharp';
+          return <TabIcon name={icon} focused={focused} />;
+        },
       })}
     >
       <Tab.Screen
         name="Cari"
         component={SearchStack}
         options={{ tabBarLabel: t(ui, 'tabCari') }}
+      />
+      <Tab.Screen
+        name="Belajar"
+        component={LearnScreen}
+        options={{ tabBarLabel: t(ui, 'tabBelajar') }}
       />
       <Tab.Screen
         name="Pengaturan"

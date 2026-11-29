@@ -56,6 +56,7 @@ const STRINGS = {
     menyimpan: 'Menyimpan...',
 
     tabCari: 'Cari',
+    tabBelajar: 'Belajar',
     tabPengaturan: 'Pengaturan',
   },
 
@@ -113,6 +114,7 @@ const STRINGS = {
     menyimpan: 'Saving...',
 
     tabCari: 'Search',
+    tabBelajar: 'Learn',
     tabPengaturan: 'Settings',
   },
 };

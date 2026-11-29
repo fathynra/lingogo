@@ -54,9 +54,11 @@ export default function LearnScreen({ route, navigation }) {
   );
 
   const dest = data?.destination;
+  // Dibuka dari layar Frasa: ada tombol kembali. Dibuka dari tab: tidak ada.
+  const pushed = Boolean(city);
   const header = (
     <GreenHeader style={{ paddingBottom: 22 }}>
-      {navigation.canGoBack() ? (
+      {pushed ? (
         <Pressable
           onPress={() => navigation.goBack()}
           accessibilityRole="button"
