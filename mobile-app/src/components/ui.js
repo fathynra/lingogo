@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import {
-  ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -15,25 +15,31 @@ export function Screen({ children, style }) {
   return <View style={[{ flex: 1, backgroundColor: colors.bg }, style]}>{children}</View>;
 }
 
-// Peta aslinya 1600x637. Dipakai utuh dengan `contain` supaya kepulauannya tidak
-// terpotong, lalu tingginya mengikuti lebar layar.
+// Peta aslinya 1600x637. Ukurannya dihitung pasti dari lebar layar, bukan lewat
+// aspectRatio: di dalam tata letak absolut aspectRatio tidak terhitung dan tingginya
+// jadi nol, sehingga petanya hilang.
 export const MAP_RATIO = 1600 / 637;
+export const MAP_SRC = MAP;
 
-/** Peta Nusantara sebagai cap air di atas gradien hijau, seperti di Figma. */
+/** Lebar penuh layar dengan tinggi mengikuti rasio asli, jadi peta tidak pernah gepeng. */
+export function mapSize(width) {
+  return { width, height: width / MAP_RATIO };
+}
+
+/**
+ * Peta Nusantara sebagai cap air di atas gradien hijau. Dipasang di dasar kepala layar;
+ * kalau kepalanya lebih pendek dari peta, bagian atas terpotong oleh kepala itu sendiri
+ * — sama seperti di Figma, dan rasionya tetap utuh.
+ */
 function MapWatermark() {
+  const { width } = useWindowDimensions();
   return (
     <Image
       source={MAP}
-      resizeMode="contain"
+      resizeMode="cover"
       pointerEvents="none"
       style={{
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        bottom: 0,
-        width: '100%',
-        aspectRatio: MAP_RATIO,
-        opacity: 0.16,
+        position: 'absolute', left: 0, bottom: 0, ...mapSize(width), opacity: 0.16,
       }}
     />
   );
