@@ -47,3 +47,41 @@ describe('validateSearch', () => {
   test('lebih dari 60 karakter ditolak', () => expect(validateSearch('a'.repeat(61))).toBeTruthy());
   test('nama kota biasa diterima', () => expect(validateSearch('surabaya')).toBeNull());
 });
+
+describe('pesan validasi ikut bahasa antarmuka', () => {
+  test('bahasa Inggris', () => {
+    const e = validateLogin({ email: 'salah', password: '' }, 'en');
+    expect(e.email).toBe('Invalid email format');
+    expect(e.password).toBe('Password is required');
+    expect(validateSearch('', 'en')).toBe('Enter a city name');
+  });
+
+  test('bahasa tak dikenal jatuh ke Indonesia', () => {
+    expect(validateLogin({ email: '', password: 'x' }, 'de').email).toBe('Email wajib diisi');
+  });
+});
+
+describe('i18n', () => {
+  const { strings, t } = require('../src/i18n');
+
+  test('setiap teks punya pasangan di kedua bahasa', () => {
+    const id = Object.keys(strings.id).sort();
+    const en = Object.keys(strings.en).sort();
+    expect(en).toEqual(id);
+  });
+
+  test('tidak ada teks Inggris yang masih sama persis dengan versi Indonesia', () => {
+    // Istilah yang memang sama di kedua bahasa, dan placeholder titik-titik.
+    const boleh = new Set(['email', 'emailHint', 'sandiHint']);
+    const sama = Object.keys(strings.id)
+      .filter((k) => !boleh.has(k) && strings.id[k] === strings.en[k]);
+    expect(sama).toEqual([]);
+  });
+
+  test('t() mengembalikan teks sesuai bahasa dan aman untuk kunci asing', () => {
+    expect(t('id', 'keluar')).toBe('Keluar');
+    expect(t('en', 'keluar')).toBe('Sign out');
+    expect(t('de', 'keluar')).toBe('Keluar');
+    expect(t('id', 'tidakAda')).toBe('tidakAda');
+  });
+});

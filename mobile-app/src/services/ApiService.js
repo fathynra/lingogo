@@ -144,7 +144,7 @@ export function getEmergencyNumbers(token, ui = 'id') {
   return request(`${API_URL}/emergency-numbers?ui=${ui}`, { headers: auth(token) });
 }
 
-// ---------- Panduan destinasi ----------
+// ---------- Bahan belajar destinasi ----------
 // Dua jalur. Layanan integrasi lebih disukai karena penggabungan, penyaringan, dan cache
 // dikerjakan di server. Kalau tidak terjangkau, app memanggil kelompok lain langsung.
 
@@ -242,7 +242,7 @@ async function guideDirect(token, cityCode, ui) {
 }
 
 /**
- * Panduan destinasi. Selalu mengembalikan bentuk yang sama, apa pun jalurnya.
+ * Bahan belajar destinasi: sejarah + kelas. Bentuknya sama apa pun jalurnya.
  * `via` menyebut jalur yang terpakai: 'integration' atau 'direct'.
  */
 export async function getDestinationGuide(token, cityCode, ui = 'id') {

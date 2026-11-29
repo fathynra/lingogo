@@ -1,32 +1,59 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
-import { Text, View } from 'react-native';
+import { Image, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, Screen } from '../components/ui';
-import { colors, type } from '../theme';
+import { HeroButton } from '../components/ui';
+import { useAuth } from '../context/AuthContext';
+import { t } from '../i18n';
+import { colors, gradient, type } from '../theme';
+
+const MAP = require('../../assets/map-nusantara.png');
 
 export default function LandingScreen({ navigation }) {
-  return (
-    <Screen style={{ padding: 24, justifyContent: 'center', gap: 40 }}>
-      <View style={{ alignItems: 'center', gap: 10 }}>
-        <View style={{
-          width: 88,
-          height: 88,
-          borderRadius: 24,
-          backgroundColor: colors.primary,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-        >
-          <Text style={{ color: '#FFFFFF', fontSize: 44, fontWeight: '800' }}>L</Text>
-        </View>
-        <Text style={type.display}>LingoGo</Text>
-        <Text style={type.small}>Bahasa daerah Nusantara</Text>
-      </View>
+  const { ui } = useAuth();
+  const insets = useSafeAreaInsets();
 
-      <View style={{ gap: 12 }}>
-        <Button title="Masuk" onPress={() => navigation.navigate('Login')} />
-        <Button title="Daftar" secondary onPress={() => navigation.navigate('Register')} />
+  return (
+    <LinearGradient
+      colors={gradient.header}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 0, y: 1 }}
+      style={{ flex: 1 }}
+    >
+      <Image
+        source={MAP}
+        resizeMode="cover"
+        pointerEvents="none"
+        style={{
+          position: 'absolute', left: 0, right: 0, top: '42%', height: 220, opacity: 0.16,
+        }}
+      />
+
+      <View style={{ flex: 1, paddingHorizontal: 24, paddingTop: insets.top }}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14 }}>
+          <View style={{
+            width: 96,
+            height: 96,
+            borderRadius: 48,
+            backgroundColor: colors.card,
+            borderWidth: 3,
+            borderColor: colors.gold,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+          >
+            <Text style={{ color: colors.green600, fontSize: 44, fontWeight: '800' }}>L</Text>
+          </View>
+          <Text style={type.hero}>LingoGo</Text>
+          <Text style={type.headerSub}>{t(ui, 'tagline')}</Text>
+        </View>
+
+        <View style={{ gap: 12, paddingBottom: insets.bottom + 28 }}>
+          <HeroButton title={t(ui, 'masuk')} onPress={() => navigation.navigate('Login')} />
+          <HeroButton title={t(ui, 'daftar')} outline onPress={() => navigation.navigate('Register')} />
+        </View>
       </View>
-    </Screen>
+    </LinearGradient>
   );
 }

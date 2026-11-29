@@ -1,38 +1,124 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import {
-  ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { colors, radius, type } from '../theme';
+import {
+  colors, gradient, radius, type,
+} from '../theme';
 
-export function Button({ title, onPress, secondary, danger, disabled, loading }) {
-  const bg = danger ? colors.error : secondary ? 'transparent' : colors.primary;
-  const fg = secondary ? colors.primary : '#FFFFFF';
+const MAP = require('../../assets/map-nusantara.png');
+
+export function Screen({ children, style }) {
+  return <View style={[{ flex: 1, backgroundColor: colors.bg }, style]}>{children}</View>;
+}
+
+/** Peta Nusantara sebagai cap air di atas gradien hijau, seperti di Figma. */
+function MapWatermark({ bottom }) {
+  return (
+    <Image
+      source={MAP}
+      resizeMode="cover"
+      pointerEvents="none"
+      style={{
+        position: 'absolute', left: 0, right: 0, bottom, height: 150, opacity: 0.16,
+      }}
+    />
+  );
+}
+
+/**
+ * Kepala hijau bersudut membulat di bawah. Dipakai di semua layar utama.
+ * `floating` memberi ruang bawah untuk elemen yang menumpuk tepi, mis. kolom pencarian.
+ */
+export function GreenHeader({ children, style }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <LinearGradient
+      colors={gradient.header}
+      start={gradient.start}
+      end={gradient.end}
+      style={[styles.header, { paddingTop: insets.top + 14 }, style]}
+    >
+      <MapWatermark bottom={0} />
+      <View>{children}</View>
+    </LinearGradient>
+  );
+}
+
+export function GradientButton({ title, onPress, loading, disabled }) {
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
       disabled={disabled || loading}
+      style={({ pressed }) => ({ opacity: disabled || loading ? 0.55 : pressed ? 0.9 : 1 })}
+    >
+      <LinearGradient
+        colors={gradient.button}
+        start={gradient.start}
+        end={gradient.end}
+        style={styles.button}
+      >
+        {loading
+          ? <ActivityIndicator color={colors.onGreen} />
+          : <Text style={styles.buttonText}>{title}</Text>}
+      </LinearGradient>
+    </Pressable>
+  );
+}
+
+/** Tombol di atas latar hijau: isi putih (utama) atau bergaris putih (sekunder). */
+export function HeroButton({ title, onPress, outline }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
       style={({ pressed }) => [
         styles.button,
-        { backgroundColor: bg, opacity: disabled || loading ? 0.5 : pressed ? 0.85 : 1 },
-        secondary && styles.buttonOutline,
+        outline
+          ? { borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.8)' }
+          : { backgroundColor: colors.card },
+        { opacity: pressed ? 0.9 : 1 },
       ]}
     >
-      {loading
-        ? <ActivityIndicator color={fg} />
-        : <Text style={[styles.buttonText, { color: fg }]}>{title}</Text>}
+      <Text style={[styles.buttonText, { color: outline ? colors.onGreen : colors.text }]}>
+        {title}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function SoftButton({
+  title, onPress, danger, filled,
+}) {
+  const bg = danger
+    ? (filled ? colors.danger : colors.dangerBg)
+    : (filled ? colors.green600 : colors.mint);
+  const fg = filled ? colors.onGreen : (danger ? colors.danger : colors.text);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.button,
+        { backgroundColor: bg, opacity: pressed ? 0.9 : 1 },
+      ]}
+    >
+      <Text style={[styles.buttonText, { color: fg }]}>{title}</Text>
     </Pressable>
   );
 }
 
 export function Input({ label, error, ...props }) {
   return (
-    <View style={{ gap: 6 }}>
-      {label ? <Text style={type.small}>{label}</Text> : null}
+    <View style={{ gap: 7 }}>
+      {label ? <Text style={type.label}>{label}</Text> : null}
       <TextInput
         placeholderTextColor={colors.muted}
-        style={[styles.input, error && { borderColor: colors.error }]}
+        style={[styles.input, error && { borderColor: colors.danger }]}
         {...props}
       />
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
@@ -47,29 +133,51 @@ export function Card({ children, style }) {
 export function Loading({ label }) {
   return (
     <View style={styles.center}>
-      <ActivityIndicator color={colors.primary} size="large" />
+      <ActivityIndicator color={colors.green500} size="large" />
       {label ? <Text style={[type.small, { marginTop: 12 }]}>{label}</Text> : null}
     </View>
   );
 }
 
-/** Layar gagal penuh. Hanya untuk kegagalan API LingoGo sendiri. */
-export function ErrorState({ message, onRetry }) {
+/** Lingkaran mint berisi ikon, dipakai di keadaan kosong seperti di Figma. */
+export function RoundIcon({ children, size = 96, tone = 'mint' }) {
   return (
-    <View style={styles.center}>
-      <Text style={[type.section, { textAlign: 'center' }]}>Tidak dapat memuat data</Text>
-      <Text style={[type.small, { textAlign: 'center', marginTop: 8, marginBottom: 20 }]}>
-        {message}
-      </Text>
-      {onRetry ? <Button title="Coba lagi" onPress={onRetry} secondary /> : null}
+    <View style={{
+      width: size,
+      height: size,
+      borderRadius: size / 2,
+      backgroundColor: tone === 'mint' ? colors.mint : colors.segment,
+      alignItems: 'center',
+      justifyContent: 'center',
+    }}
+    >
+      {children}
     </View>
   );
 }
 
-export function EmptyState({ title, message }) {
+/** Layar gagal penuh. Hanya untuk kegagalan API LingoGo sendiri. */
+export function ErrorState({ title, message, retryLabel, onRetry }) {
   return (
     <View style={styles.center}>
       <Text style={[type.section, { textAlign: 'center' }]}>{title}</Text>
+      <Text style={[type.small, { textAlign: 'center', marginTop: 8, marginBottom: 20 }]}>
+        {message}
+      </Text>
+      {onRetry ? (
+        <View style={{ alignSelf: 'stretch' }}>
+          <SoftButton title={retryLabel} onPress={onRetry} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+export function EmptyState({ icon, title, message }) {
+  return (
+    <View style={styles.center}>
+      {icon ? <View style={{ marginBottom: 22 }}>{icon}</View> : null}
+      <Text style={[type.section, { textAlign: 'center', fontSize: 15 }]}>{title}</Text>
       {message
         ? <Text style={[type.small, { textAlign: 'center', marginTop: 8 }]}>{message}</Text>
         : null}
@@ -78,80 +186,144 @@ export function EmptyState({ title, message }) {
 }
 
 /**
- * Pemberitahuan satu seksi. Dipakai saat kelompok lain mati: bagian lain di layar
- * tetap terisi, hanya seksi ini yang memberi kabar. `source` datang dari layanan
- * integrasi atau dari jalur langsung; keduanya bentuknya sama.
+ * Pemberitahuan satu seksi. Dipakai saat sumber luar mati: seksi lain tetap terisi.
+ * `source` berbentuk sama baik dari layanan integrasi maupun jalur langsung.
  */
-export function SourceNotice({ source, onRetry }) {
+export function SourceNotice({
+  source, onRetry, retryLabel, staleLabel, downLabel,
+}) {
   if (!source || (source.available && !source.degraded)) return null;
   const failed = !source.available;
   return (
-    <View style={[styles.notice, { backgroundColor: failed ? colors.errorSoft : colors.warnSoft }]}>
-      <Text style={[type.small, { color: failed ? colors.error : colors.text, flex: 1 }]}>
-        {failed
-          ? source.message || 'Layanan mitra sedang tidak tersedia.'
-          : 'Data mungkin belum terbaru.'}
+    <View style={[styles.notice, { backgroundColor: failed ? colors.dangerBg : colors.mint }]}>
+      <Text style={[type.small, { color: failed ? colors.danger : colors.text, flex: 1 }]}>
+        {failed ? source.message || downLabel : staleLabel}
       </Text>
-      {failed && onRetry
-        ? (
-          <Pressable onPress={onRetry} accessibilityRole="button">
-            <Text style={styles.noticeAction}>Coba lagi</Text>
-          </Pressable>
-        )
-        : null}
+      {failed && onRetry ? (
+        <Pressable onPress={onRetry} accessibilityRole="button">
+          <Text style={styles.noticeAction}>{retryLabel}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
 
-export function Chip({ label, active, onPress }) {
+/** Chip bahasa di dalam kepala hijau: aktif putih, nonaktif putih tembus pandang. */
+export function HeaderChip({ label, active, onPress }) {
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      style={[styles.chip, active && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+      style={[styles.chip, { backgroundColor: active ? colors.card : colors.chipIdle }]}
     >
-      <Text style={[type.small, { color: active ? '#FFFFFF' : colors.text }]}>{label}</Text>
+      <Text style={{
+        fontSize: 14,
+        fontWeight: '700',
+        color: active ? colors.text : colors.onGreen,
+      }}
+      >
+        {label}
+      </Text>
     </Pressable>
   );
 }
 
-export function Avatar({ name, size = 44 }) {
-  const initial = (name || '?').trim().charAt(0).toUpperCase();
+/** Pilihan dua ruas seperti Bahasa di Pengaturan. */
+export function Segmented({ options, value, onChange }) {
   return (
-    <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }]}>
-      <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: size / 2.4 }}>{initial}</Text>
+    <View style={styles.segment}>
+      {options.map((opt) => {
+        const active = opt.value === value;
+        const body = (
+          <Text style={{
+            fontSize: 15,
+            fontWeight: '700',
+            color: active ? colors.onGreen : colors.muted,
+          }}
+          >
+            {opt.label}
+          </Text>
+        );
+        return (
+          <Pressable
+            key={opt.value}
+            accessibilityRole="button"
+            onPress={() => onChange(opt.value)}
+            style={{ flex: 1 }}
+          >
+            {active ? (
+              <LinearGradient
+                colors={gradient.button}
+                start={gradient.start}
+                end={gradient.end}
+                style={styles.segmentItem}
+              >
+                {body}
+              </LinearGradient>
+            ) : (
+              <View style={styles.segmentItem}>{body}</View>
+            )}
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
 
-export function Screen({ children, style }) {
-  return <View style={[{ flex: 1, backgroundColor: colors.bg }, style]}>{children}</View>;
+export function Avatar({ name, size = 44, onGreen }) {
+  const initial = (name || '?').trim().charAt(0).toUpperCase();
+  return (
+    <View style={{
+      width: size,
+      height: size,
+      borderRadius: size / 2,
+      backgroundColor: onGreen ? colors.card : colors.green500,
+      alignItems: 'center',
+      justifyContent: 'center',
+    }}
+    >
+      <Text style={{
+        color: onGreen ? colors.text : colors.onGreen,
+        fontWeight: '800',
+        fontSize: size / 2.4,
+      }}
+      >
+        {initial}
+      </Text>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
+  header: {
+    paddingHorizontal: 22,
+    paddingBottom: 22,
+    borderBottomLeftRadius: radius.header,
+    borderBottomRightRadius: radius.header,
+    overflow: 'hidden',
+  },
   button: {
-    minHeight: 50,
+    minHeight: 54,
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 20,
   },
-  buttonOutline: { borderWidth: 1.5, borderColor: colors.primary },
-  buttonText: { fontSize: 16, fontWeight: '700' },
+  buttonText: { fontSize: 16, fontWeight: '700', color: colors.onGreen },
   input: {
-    minHeight: 50,
+    minHeight: 52,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
     backgroundColor: colors.card,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     fontSize: 15,
-    color: colors.text,
+    color: colors.ink,
   },
-  errorText: { fontSize: 12, color: colors.error },
+  errorText: { fontSize: 12, color: colors.danger },
   card: {
     backgroundColor: colors.card,
-    borderRadius: radius.lg,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 14,
@@ -161,17 +333,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    borderRadius: radius.md,
+    borderRadius: radius.sm,
     padding: 12,
   },
-  noticeAction: { fontSize: 13, fontWeight: '700', color: colors.primary },
+  noticeAction: { fontSize: 13, fontWeight: '700', color: colors.green600 },
   chip: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
     borderRadius: radius.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 9,
   },
-  avatar: { backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  segment: {
+    flexDirection: 'row',
+    backgroundColor: colors.segment,
+    borderRadius: radius.md,
+    padding: 4,
+    gap: 4,
+  },
+  segmentItem: {
+    minHeight: 44,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

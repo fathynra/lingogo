@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
 import {
-  KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View,
+  KeyboardAvoidingView, Platform, Pressable, ScrollView, Text,
 } from 'react-native';
 
-import { Button, Input, Screen } from '../components/ui';
+import {
+  GradientButton, GreenHeader, Input, Screen,
+} from '../components/ui';
 import { useAuth } from '../context/AuthContext';
+import { t } from '../i18n';
 import { colors, type } from '../theme';
 import { isValid, validateLogin } from '../utils/validators';
 
 export default function LoginScreen({ navigation }) {
-  const { signIn } = useAuth();
+  const { signIn, ui } = useAuth();
   const [form, setForm] = useState({ email: '', password: '' });
   const [errors, setErrors] = useState({});
   const [failure, setFailure] = useState(null);
@@ -22,7 +25,7 @@ export default function LoginScreen({ navigation }) {
   };
 
   const submit = async () => {
-    const found = validateLogin(form);
+    const found = validateLogin(form, ui);
     setErrors(found);
     if (!isValid(found)) return;
     setBusy(true);
@@ -37,16 +40,21 @@ export default function LoginScreen({ navigation }) {
 
   return (
     <Screen>
+      <GreenHeader style={{ paddingBottom: 30 }}>
+        <Text style={type.headerTitle}>{t(ui, 'masuk')}</Text>
+      </GreenHeader>
+
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView contentContainerStyle={{ padding: 24, gap: 18 }} keyboardShouldPersistTaps="handled">
-          <Text style={type.title}>Masuk</Text>
-
+        <ScrollView
+          contentContainerStyle={{ padding: 22, paddingTop: 28, gap: 16 }}
+          keyboardShouldPersistTaps="handled"
+        >
           <Input
-            label="Email"
-            placeholder="nama@email.com"
+            label={t(ui, 'email')}
+            placeholder={t(ui, 'emailHint')}
             value={form.email}
             onChangeText={set('email')}
             error={errors.email}
@@ -55,21 +63,23 @@ export default function LoginScreen({ navigation }) {
             autoComplete="email"
           />
           <Input
-            label="Kata sandi"
-            placeholder="••••••••"
+            label={t(ui, 'sandi')}
+            placeholder={t(ui, 'sandiHint')}
             value={form.password}
             onChangeText={set('password')}
             error={errors.password}
             secureTextEntry
           />
 
-          {failure ? <Text style={{ color: colors.error, fontSize: 13 }}>{failure}</Text> : null}
+          {failure ? <Text style={{ color: colors.danger, fontSize: 13 }}>{failure}</Text> : null}
 
-          <Button title="Masuk" onPress={submit} loading={busy} />
+          <GradientButton title={t(ui, 'masuk')} onPress={submit} loading={busy} />
 
           <Pressable onPress={() => navigation.navigate('Register')} accessibilityRole="button">
-            <Text style={[type.small, { textAlign: 'center' }]}>
-              Belum punya akun? <Text style={{ color: colors.primary, fontWeight: '700' }}>Daftar</Text>
+            <Text style={[type.small, { textAlign: 'center', color: colors.green600 }]}>
+              {t(ui, 'belumPunya')}
+              {'  '}
+              <Text style={{ fontWeight: '800' }}>{t(ui, 'daftar')}</Text>
             </Text>
           </Pressable>
         </ScrollView>

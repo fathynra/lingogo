@@ -3,11 +3,13 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import React from 'react';
+import { View } from 'react-native';
 
 import { Loading, Screen } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
-import GuideScreen from '../screens/GuideScreen';
+import { t } from '../i18n';
 import LandingScreen from '../screens/LandingScreen';
+import LearnScreen from '../screens/LearnScreen';
 import LoginScreen from '../screens/LoginScreen';
 import PhrasebookScreen from '../screens/PhrasebookScreen';
 import RegisterScreen from '../screens/RegisterScreen';
@@ -18,52 +20,78 @@ import { colors } from '../theme';
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
-const header = {
-  headerStyle: { backgroundColor: colors.bg },
-  headerTintColor: colors.text,
-  headerTitleStyle: { fontWeight: '700' },
-  headerShadowVisible: false,
-};
+// Tiap layar menggambar kepala hijaunya sendiri, jadi header bawaan dimatikan.
+const bare = { headerShown: false };
 
-// Stack di dalam tab Cari: hasil pencarian -> frasa kota -> panduan destinasi.
+/** Ikon tab dalam lingkaran, seperti di Figma. */
+function TabIcon({ name, focused }) {
+  return (
+    <View style={{
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: focused ? colors.green600 : colors.segment,
+    }}
+    >
+      <Ionicons name={name} size={16} color={focused ? colors.onGreen : colors.muted} />
+    </View>
+  );
+}
+
+// Stack di dalam tab Cari: hasil pencarian -> frasa kota -> lanjut belajar.
 function SearchStack() {
   return (
-    <Stack.Navigator screenOptions={header}>
-      <Stack.Screen name="SearchCity" component={SearchCityScreen} options={{ headerShown: false }} />
-      <Stack.Screen name="Phrasebook" component={PhrasebookScreen} options={{ title: 'Frasa' }} />
-      <Stack.Screen name="Guide" component={GuideScreen} options={{ title: 'Panduan destinasi' }} />
+    <Stack.Navigator screenOptions={bare}>
+      <Stack.Screen name="SearchCity" component={SearchCityScreen} />
+      <Stack.Screen name="Phrasebook" component={PhrasebookScreen} />
+      <Stack.Screen name="Learn" component={LearnScreen} />
     </Stack.Navigator>
   );
 }
 
 function MainTabs() {
+  const { ui } = useAuth();
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
-        ...header,
-        tabBarActiveTintColor: colors.primary,
+        ...bare,
+        tabBarActiveTintColor: colors.green600,
         tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border },
-        tabBarIcon: ({ color, size }) => {
-          const icon = route.name === 'Cari' ? 'search'
-            : route.name === 'Panduan' ? 'compass' : 'settings';
-          return <Ionicons name={icon} color={color} size={size} />;
+        tabBarLabelStyle: { fontSize: 12, fontWeight: '700' },
+        tabBarStyle: {
+          backgroundColor: colors.card,
+          borderTopColor: colors.border,
+          height: 68,
+          paddingTop: 8,
+          paddingBottom: 10,
         },
+        tabBarIcon: ({ focused }) => (
+          <TabIcon name={route.name === 'Cari' ? 'search' : 'settings-sharp'} focused={focused} />
+        ),
       })}
     >
-      <Tab.Screen name="Cari" component={SearchStack} options={{ headerShown: false }} />
-      <Tab.Screen name="Panduan" component={GuideScreen} options={{ title: 'Panduan destinasi' }} />
-      <Tab.Screen name="Pengaturan" component={SettingsScreen} options={{ headerShown: false }} />
+      <Tab.Screen
+        name="Cari"
+        component={SearchStack}
+        options={{ tabBarLabel: t(ui, 'tabCari') }}
+      />
+      <Tab.Screen
+        name="Pengaturan"
+        component={SettingsScreen}
+        options={{ tabBarLabel: t(ui, 'tabPengaturan') }}
+      />
     </Tab.Navigator>
   );
 }
 
 function AuthStack() {
   return (
-    <Stack.Navigator screenOptions={header}>
-      <Stack.Screen name="Landing" component={LandingScreen} options={{ headerShown: false }} />
-      <Stack.Screen name="Login" component={LoginScreen} options={{ title: '' }} />
-      <Stack.Screen name="Register" component={RegisterScreen} options={{ title: '' }} />
+    <Stack.Navigator screenOptions={bare}>
+      <Stack.Screen name="Landing" component={LandingScreen} />
+      <Stack.Screen name="Login" component={LoginScreen} />
+      <Stack.Screen name="Register" component={RegisterScreen} />
     </Stack.Navigator>
   );
 }
@@ -71,7 +99,7 @@ function AuthStack() {
 export default function AppNavigator() {
   const { session, restoring } = useAuth();
 
-  // Sesi sedang dipulihkan dari penyimpanan: jangan berkedip ke layar Masuk.
+  // Sesi sedang dipulihkan: jangan berkedip ke layar Masuk.
   if (restoring) return <Screen><Loading /></Screen>;
 
   return (

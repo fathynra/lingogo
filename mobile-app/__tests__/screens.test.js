@@ -10,7 +10,7 @@ const modules = {
   RegisterScreen: () => require('../src/screens/RegisterScreen'),
   SearchCityScreen: () => require('../src/screens/SearchCityScreen'),
   PhrasebookScreen: () => require('../src/screens/PhrasebookScreen'),
-  GuideScreen: () => require('../src/screens/GuideScreen'),
+  LearnScreen: () => require('../src/screens/LearnScreen'),
   SettingsScreen: () => require('../src/screens/SettingsScreen'),
 };
 
@@ -25,7 +25,7 @@ describe('semua layar dapat dimuat', () => {
 
 test('komponen UI bersama tersedia', () => {
   const ui = require('../src/components/ui');
-  ['Button', 'Input', 'Card', 'Loading', 'ErrorState', 'EmptyState', 'SourceNotice', 'Chip', 'Avatar', 'Screen']
+  ['GradientButton', 'HeroButton', 'SoftButton', 'Input', 'Card', 'Loading', 'ErrorState', 'EmptyState', 'SourceNotice', 'HeaderChip', 'Segmented', 'Avatar', 'Screen', 'GreenHeader', 'RoundIcon']
     .forEach((name) => expect(typeof ui[name]).toBe('function'));
 });
 
