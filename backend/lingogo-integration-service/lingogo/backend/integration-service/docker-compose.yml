@@ -1,0 +1,46 @@
+# Layanan integrasi. Jangan dijalankan di STB: aturan tugas, STB hanya untuk
+# microservice inti.
+#
+#   cp .env.example .env && nano .env
+#   docker compose up -d --build
+#   curl http://localhost:8090/health
+#
+# Dengan URL publik sendiri (mis. lingogo-int.stei.site):
+#   docker compose --profile tunnel up -d --build
+name: lingogo-integration
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "5m", max-file: "3" }
+
+services:
+  integration-service:
+    <<: *common
+    build: .
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?isi JWT_SECRET, sama dengan backend LingoGo}
+      API_KEYS: ${API_KEYS:-}
+      LINGOGO_API_URL: ${LINGOGO_API_URL:-https://lingogo.stei.site/api}
+      LINGOGO_API_KEY: ${LINGOGO_API_KEY:?isi LINGOGO_API_KEY}
+      HISTORY_API_URL: ${HISTORY_API_URL:-https://thehistoryofid.stei.site/api}
+      HISTORY_API_KEY: ${HISTORY_API_KEY:-}
+      EDVANTA_API_URL: ${EDVANTA_API_URL:-https://edvanta.stei.site/api}
+      EDVANTA_API_KEY: ${EDVANTA_API_KEY:-}
+      UPSTREAM_TIMEOUT: ${UPSTREAM_TIMEOUT:-6}
+      CACHE_TTL: ${CACHE_TTL:-600}
+      CACHE_STALE_TTL: ${CACHE_STALE_TTL:-86400}
+    ports:
+      - "${INTEGRATION_PORT:-8090}:8000"
+    mem_limit: 192m
+    cpus: 0.5
+
+  tunnel:
+    <<: *common
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN:-}
+    depends_on: [integration-service]
+    profiles: ["tunnel"]
+    mem_limit: 96m
+    cpus: 0.25

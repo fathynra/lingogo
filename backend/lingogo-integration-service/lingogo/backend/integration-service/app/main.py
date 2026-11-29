@@ -1,0 +1,641 @@
+"""Layanan integrasi LingoGo (Tugas 3).
+
+Menggabungkan frasa LingoGo dengan dua kelompok lain, satu endpoint dari masing-masing:
+  TheHistoryOfIndonesia  GET /public/events  -> sejarah di destinasi
+  Edvanta                GET /classes        -> kelas untuk belajar lanjut
+
+Dijalankan di luar STB; LingoGo dipanggil lewat HTTPS seperti klien biasa.
+"""
+import hmac
+import os
+import re
+import time
+import unicodedata
+from typing import Any, Literal
+
+import httpx
+import jwt
+from fastapi import Depends, FastAPI, HTTPException, Path, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
+
+# ---------------------------------------------------------------- environment
+
+JWT_SECRET = os.getenv("JWT_SECRET", "")
+JWT_ISSUER = "lingogo"
+JWT_ALGORITHM = "HS256"
+API_KEYS_RAW = os.getenv("API_KEYS", "")
+
+LINGOGO_API_URL = os.getenv("LINGOGO_API_URL", "https://lingogo.stei.site/api").rstrip("/")
+LINGOGO_API_KEY = os.getenv("LINGOGO_API_KEY", "")
+HISTORY_API_URL = os.getenv("HISTORY_API_URL", "https://thehistoryofid.stei.site/api").rstrip("/")
+HISTORY_API_KEY = os.getenv("HISTORY_API_KEY", "")
+EDVANTA_API_URL = os.getenv("EDVANTA_API_URL", "https://edvanta.stei.site/api").rstrip("/")
+EDVANTA_API_KEY = os.getenv("EDVANTA_API_KEY", "")
+
+UPSTREAM_TIMEOUT = float(os.getenv("UPSTREAM_TIMEOUT", "6"))
+CACHE_TTL = int(os.getenv("CACHE_TTL", "600"))
+CACHE_STALE_TTL = int(os.getenv("CACHE_STALE_TTL", "86400"))
+
+HISTORY_NAME = "TheHistoryOfIndonesia"
+EDVANTA_NAME = "Edvanta"
+HISTORY_MAX_LIMIT = 50      # batas dari kontrak mereka
+EDVANTA_PER_PAGE = 100
+
+
+def api_keys() -> dict[str, str]:
+    """{kunci: nama_kelompok} dari API_KEYS."""
+    keys = {}
+    for item in API_KEYS_RAW.split(","):
+        name, _, key = item.strip().partition(":")
+        if name.strip() and key.strip():
+            keys[key.strip()] = name.strip()
+    return keys
+
+
+# ----------------------------------------------------------------------- auth
+
+_api_key = APIKeyHeader(name="X-API-Key", auto_error=False, description="Untuk kelompok lain")
+_bearer = HTTPBearer(auto_error=False, description="JWT dari POST /auth/login LingoGo")
+
+
+class Principal(dict):
+    """kind: user | group, role: user | admin | partner"""
+
+
+def _unauthorized(msg: str) -> HTTPException:
+    return HTTPException(401, msg, headers={"WWW-Authenticate": "Bearer"})
+
+
+def get_principal(
+    key: str | None = Depends(_api_key),
+    cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
+) -> Principal:
+    if key:
+        for k, name in api_keys().items():
+            if hmac.compare_digest(k, key):
+                return Principal(kind="group", name=name, role="partner")
+        raise _unauthorized("API key tidak valid")
+    if cred:
+        if not JWT_SECRET:
+            raise HTTPException(500, "JWT_SECRET belum dikonfigurasi")
+        try:
+            data = jwt.decode(cred.credentials, JWT_SECRET, algorithms=[JWT_ALGORITHM],
+                              issuer=JWT_ISSUER)
+        except jwt.PyJWTError:
+            raise _unauthorized("Token tidak valid atau kedaluwarsa")
+        return Principal(kind="user", id=data.get("sub"), name=data.get("name"),
+                         role=data.get("role", "user"))
+    raise _unauthorized("Butuh header X-API-Key atau Authorization: Bearer <token>")
+
+
+# -------------------------------------------------------------- cache & HTTP
+# Cache punya dua umur: sebelum CACHE_TTL dianggap segar; sesudahnya masih disimpan
+# sampai CACHE_STALE_TTL dan hanya dipakai kalau upstream gagal. Itu yang membuat
+# layar destinasi tetap berisi ketika API kelompok lain mati.
+
+_cache: dict[str, tuple[float, Any]] = {}
+
+# Pesan untuk pengguna akhir, bukan jejak teknis.
+MESSAGES = {
+    "timeout": ("Layanan {name} tidak merespons tepat waktu.",
+                "The {name} service did not respond in time."),
+    "unreachable": ("Layanan {name} sedang tidak dapat dihubungi.",
+                    "The {name} service is unreachable right now."),
+    "auth": ("API key untuk layanan {name} ditolak.",
+             "The API key for the {name} service was rejected."),
+    "rate_limited": ("Permintaan ke layanan {name} terlalu sering, coba lagi sebentar.",
+                     "Too many requests to the {name} service, please retry shortly."),
+    "upstream_error": ("Layanan {name} mengembalikan kesalahan.",
+                       "The {name} service returned an error."),
+    "bad_payload": ("Balasan dari layanan {name} tidak dapat dibaca.",
+                    "The response from the {name} service could not be parsed."),
+    "not_configured": ("API key layanan {name} belum diisi di server.",
+                       "The API key for the {name} service is not configured on the server."),
+}
+
+
+class UpstreamError(Exception):
+    def __init__(self, code: str, detail: str | None = None):
+        super().__init__(code)
+        self.code = code
+        self.detail = detail
+
+
+def ok_status(source: str, *, cached: bool = False, stale_age: int | None = None) -> dict:
+    s = {"source": source, "available": True, "degraded": stale_age is not None,
+         "cached": cached or stale_age is not None, "error": None, "message": None, "detail": None}
+    if stale_age is not None:
+        s["stale_seconds"] = stale_age
+    return s
+
+
+def failed_status(source: str, name: str, code: str, ui: str, detail: str | None = None) -> dict:
+    tmpl = MESSAGES.get(code, MESSAGES["upstream_error"])
+    return {"source": source, "available": False, "degraded": True, "cached": False,
+            "error": code, "message": tmpl[0 if ui == "id" else 1].format(name=name),
+            "detail": detail}
+
+
+async def fetch_json(url: str, *, headers: dict[str, str], params: dict | None = None) -> Any:
+    """GET JSON sekali jalan, tanpa retry. Semua kegagalan jadi UpstreamError."""
+    try:
+        async with httpx.AsyncClient(timeout=UPSTREAM_TIMEOUT, follow_redirects=True) as http:
+            res = await http.get(url, headers=headers, params=params)
+    except httpx.TimeoutException as e:
+        raise UpstreamError("timeout", str(e)) from e
+    except httpx.HTTPError as e:
+        raise UpstreamError("unreachable", str(e)) from e
+    if res.status_code >= 400:
+        code = "auth" if res.status_code in (401, 403) else \
+               "rate_limited" if res.status_code == 429 else "upstream_error"
+        raise UpstreamError(code, f"HTTP {res.status_code}")
+    try:
+        return res.json()
+    except ValueError as e:
+        raise UpstreamError("bad_payload", str(e)) from e
+
+
+async def cached_fetch(key: str, url: str, *, headers: dict[str, str],
+                       params: dict | None = None) -> tuple[Any, bool, int | None]:
+    """(data, dari_cache, umur_stale). Melempar UpstreamError hanya kalau cache kosong juga."""
+    hit = _cache.get(key)
+    if hit and time.time() - hit[0] <= CACHE_TTL:
+        return hit[1], True, None
+    try:
+        data = await fetch_json(url, headers=headers, params=params)
+    except UpstreamError:
+        if hit:
+            age = int(time.time() - hit[0])
+            if age <= CACHE_STALE_TTL:
+                return hit[1], True, age
+            _cache.pop(key, None)
+        raise
+    _cache[key] = (time.time(), data)
+    return data, False, None
+
+
+# ------------------------------------------------------------------ relevansi
+
+# Kata yang menandai kelas bertema bahasa/budaya; relevan untuk wisatawan.
+TOPIC_WORDS = ("bahasa", "language", "budaya", "culture", "daerah", "lokal", "local",
+               "sejarah", "history", "wisata", "tourism", "komunikasi", "percakapan",
+               "conversation", "etika", "adat")
+
+# Terlalu umum untuk dijadikan kata kunci.
+STOPWORDS = {"kota", "kabupaten", "kab", "daerah", "istimewa", "di", "dan", "pulau"}
+
+
+def fold(text: Any) -> str:
+    """Huruf kecil tanpa aksen."""
+    if not isinstance(text, str):
+        return ""
+    plain = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in plain if not unicodedata.combining(c)).lower()
+
+
+def words(text: str) -> list[str]:
+    return [w for w in re.split(r"[^a-z0-9']+", fold(text)) if len(w) > 2 and w not in STOPWORDS]
+
+
+def heritage_keywords(dest: dict) -> list[str]:
+    """Nama kota lalu nama provinsi, utuh. Maksimal dua panggilan per permintaan.
+
+    Pencarian mereka LIKE ke name/description/location/region, dan kolom region berisi
+    nama provinsi dengan ejaan sama seperti tabel provinces LingoGo.
+    """
+    out: list[str] = []
+    for value in (dest.get("city"), dest.get("province")):
+        text = value.strip() if isinstance(value, str) else ""
+        if len(text) >= 2 and fold(text) not in {fold(o) for o in out}:
+            out.append(text[:50])
+    return out
+
+
+def in_destination(item: dict, dest: dict) -> bool:
+    """Hanya cocokkan kolom letak. Kalau name/description ikut dicocokkan, "Kongres
+    Pemuda II" di Jakarta akan terbawa ke destinasi Surabaya karena deskripsinya
+    menyebut Surabaya."""
+    where = " ".join(fold(item.get(f)) for f in ("region", "location"))
+    if not where.strip():
+        return False
+    province = fold(dest.get("province"))
+    if province and province in where:
+        return True
+    return any(w in where for w in words(dest.get("city") or ""))
+
+
+def rank_courses(courses: list[dict], dest: dict, limit: int) -> list[dict]:
+    """Judul dan kategori berbobot lebih tinggi dari deskripsi. Kelas tanpa kecocokan
+    tidak dibuang, hanya diturunkan, supaya daftar tidak pernah kosong."""
+    language = dest.get("primary_language") or {}
+    keywords = list(TOPIC_WORDS)
+    for value in (language.get("name"), language.get("native_name"),
+                  dest.get("city"), dest.get("province")):
+        for word in words(value or ""):
+            if word not in keywords:
+                keywords.append(word)
+
+    scored = []
+    for course in courses:
+        title, category = fold(course.get("title")), fold(course.get("category"))
+        description = fold(course.get("description"))
+        score, hits = 0, []
+        for word in keywords:
+            weight = 3 if word in title else 2 if word in category else 1 if word in description else 0
+            if weight:
+                score += weight
+                hits.append(word)
+        scored.append({**course, "matched": score > 0, "relevance": score,
+                       "matched_terms": hits[:5]})
+    scored.sort(key=lambda c: (-c["relevance"], c["title"]))
+    return scored[:limit]
+
+
+# -------------------------------------------------------------------- schemas
+
+class LanguageRef(BaseModel):
+    code: str = Field(examples=["jv_ID"])
+    name: str
+    native_name: str
+
+
+class Destination(BaseModel):
+    city_code: str = Field(examples=["3578"])
+    city: str = Field(examples=["Surabaya"])
+    type: str = Field(description="kota | kabupaten")
+    province_code: str | None = Field(default=None, examples=["35"])
+    province: str | None = Field(default=None, examples=["Jawa Timur"])
+    primary_language: LanguageRef | None = None
+
+
+class SourceStatus(BaseModel):
+    source: str = Field(examples=["thehistoryofid"])
+    available: bool = Field(description="False = data tidak didapat, daftar kosong")
+    degraded: bool = Field(description="True = dari cache basi, atau sumber gagal")
+    cached: bool
+    error: str | None = Field(default=None, examples=["timeout"])
+    message: str | None = Field(default=None, description="Siap tampil untuk pengguna")
+    detail: str | None = Field(default=None, description="Keterangan teknis untuk log")
+    stale_seconds: int | None = None
+
+
+class Coordinates(BaseModel):
+    lat: float
+    lng: float
+
+
+class ChapterRef(BaseModel):
+    id: int
+    title: str
+
+
+class HeritageItem(BaseModel):
+    id: int
+    kind: str = Field(description="event | figure")
+    name: str
+    year: int | None = None
+    year_end: int | None = None
+    location: str | None = None
+    region: str | None = None
+    coordinates: Coordinates | None = None
+    description: str | None = None
+    chapters: list[ChapterRef] = []
+
+
+class Heritage(BaseModel):
+    destination: Destination
+    source: SourceStatus
+    keywords: list[str] = Field(description="Kata kunci yang dikirim ke /public/events")
+    count: int
+    items: list[HeritageItem]
+
+
+class Course(BaseModel):
+    id: str
+    title: str
+    category: str | None = None
+    description: str | None = None
+    mentor_id: str | None = None
+    matched: bool = Field(description="True = cocok dengan tema destinasi")
+    relevance: int
+    matched_terms: list[str] = []
+
+
+class Courses(BaseModel):
+    destination: Destination
+    source: SourceStatus
+    count: int
+    matched_count: int
+    items: list[Course]
+
+
+class PhraseTeaser(BaseModel):
+    key: str
+    text: str
+    pronunciation: str | None = None
+    meaning: str | None = None
+
+
+class DestinationGuide(BaseModel):
+    destination: Destination
+    phrases: list[PhraseTeaser]
+    heritage: Heritage
+    courses: Courses
+    degraded: bool = Field(description="True = minimal satu sumber tidak segar")
+
+
+# -------------------------------------------------------------------- upstream
+# LingoGo sendiri
+
+def _lingogo_headers() -> dict[str, str]:
+    if not LINGOGO_API_KEY:
+        raise UpstreamError("not_configured", "LINGOGO_API_KEY kosong")
+    return {"X-API-Key": LINGOGO_API_KEY, "Accept": "application/json"}
+
+
+async def get_city(code: str, ui: str) -> dict:
+    try:
+        data, _, _ = await cached_fetch(f"lingogo:city:{code}:{ui}",
+                                        f"{LINGOGO_API_URL}/cities/{code}",
+                                        headers=_lingogo_headers(), params={"ui": ui})
+    except UpstreamError as e:
+        if e.code == "upstream_error" and e.detail == "HTTP 404":
+            raise HTTPException(404, "Maaf, kota yang Anda cari tidak ada di database."
+                                if ui == "id" else
+                                "Sorry, the city you are looking for is not in our database.") from e
+        raise HTTPException(502, f"Layanan LingoGo tidak dapat dihubungi ({e.code}).") from e
+    if not isinstance(data, dict) or "code" not in data:
+        raise HTTPException(502, "Balasan layanan LingoGo tidak dapat dibaca.")
+    return data
+
+
+def destination_of(city: dict) -> dict:
+    languages = city.get("languages") or []
+    primary = languages[0] if languages else None
+    return {
+        "city_code": city.get("code"),
+        "city": city.get("name"),
+        "type": city.get("type"),
+        "province_code": (city.get("province") or {}).get("code"),
+        "province": (city.get("province") or {}).get("name"),
+        "primary_language": None if primary is None else {
+            "code": primary.get("code"), "name": primary.get("name"),
+            "native_name": primary.get("native_name")},
+    }
+
+
+async def get_phrasebook(code: str, ui: str, pron: str) -> dict | None:
+    """None kalau gagal: bagian frasa boleh kosong tanpa menjatuhkan panduan destinasi."""
+    try:
+        data, _, _ = await cached_fetch(f"lingogo:phrasebook:{code}:{ui}:{pron}",
+                                        f"{LINGOGO_API_URL}/cities/{code}/phrasebook",
+                                        headers=_lingogo_headers(),
+                                        params={"ui": ui, "pron": pron})
+    except UpstreamError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def phrase_teasers(phrasebook: dict | None, limit: int) -> list[dict]:
+    """Frasa dari kategori paling awal, biasanya salam."""
+    out = []
+    for category in (phrasebook or {}).get("categories") or []:
+        for phrase in category.get("phrases") or []:
+            out.append({"key": phrase.get("key"), "text": phrase.get("text"),
+                        "pronunciation": (phrase.get("pronunciation") or {}).get("guide"),
+                        "meaning": (phrase.get("meaning") or {}).get("text")})
+            if len(out) >= limit:
+                return out
+    return out
+
+
+# TheHistoryOfIndonesia — GET /public/events
+
+async def history_events(keyword: str, *, kind: str | None = None, limit: int = 20):
+    if not HISTORY_API_KEY:
+        raise UpstreamError("not_configured", "HISTORY_API_KEY kosong")
+    limit = max(1, min(limit, HISTORY_MAX_LIMIT))
+    params: dict[str, Any] = {"keyword": keyword, "limit": limit}
+    if kind:
+        params["kind"] = kind
+    data, cached, stale = await cached_fetch(
+        f"history:events:{keyword.lower()}:{kind or 'all'}:{limit}",
+        f"{HISTORY_API_URL}/public/events",
+        headers={"X-API-Key": HISTORY_API_KEY, "Accept": "application/json"}, params=params)
+
+    rows = data.get("data") if isinstance(data, dict) else data
+    if not isinstance(rows, list):
+        raise UpstreamError("bad_payload", "field 'data' bukan list")
+
+    items = []
+    for raw in rows:
+        if not isinstance(raw, dict):
+            continue
+        coords = raw.get("coordinates") or None
+        items.append({
+            "id": raw.get("id"), "kind": raw.get("kind"), "name": raw.get("name"),
+            "year": raw.get("year"), "year_end": raw.get("yearEnd"),
+            "location": raw.get("location"), "region": raw.get("region"),
+            "coordinates": None if not coords else {"lat": coords.get("lat"),
+                                                    "lng": coords.get("lng")},
+            "description": raw.get("description"),
+            "chapters": [{"id": c.get("id"), "title": c.get("title")}
+                         for c in (raw.get("chapters") or []) if isinstance(c, dict)],
+        })
+    return items, cached, stale
+
+
+# Edvanta — GET /classes. Backend mereka PocketBase: daftar dibungkus {"items": [...]}.
+# Bentuk lain tetap diterima supaya perubahan kecil di sisi mereka tidak mematikan fitur.
+
+async def edvanta_classes(*, per_page: int = 50):
+    if not EDVANTA_API_KEY:
+        raise UpstreamError("not_configured", "EDVANTA_API_KEY kosong")
+    per_page = max(1, min(per_page, EDVANTA_PER_PAGE))
+    data, cached, stale = await cached_fetch(
+        f"edvanta:classes:{per_page}", f"{EDVANTA_API_URL}/classes",
+        headers={"X-API-Key": EDVANTA_API_KEY, "Accept": "application/json"},
+        params={"page": 1, "perPage": per_page, "sort": "-created"})
+
+    rows = (data.get("items") or data.get("data") or []) if isinstance(data, dict) else data
+    if not isinstance(rows, list):
+        raise UpstreamError("bad_payload", "daftar kelas tidak ditemukan di balasan")
+
+    out = []
+    for raw in rows:
+        if not isinstance(raw, dict):
+            continue
+        text = lambda f: (raw.get(f).strip() if isinstance(raw.get(f), str) else "")  # noqa: E731
+        out.append({"id": str(raw.get("id") or ""),
+                    "title": text("title") or str(raw.get("id") or ""),
+                    "category": text("category") or None,
+                    "description": text("description") or None,
+                    "mentor_id": text("mentor") or None})
+    return out, cached, stale
+
+
+# ---------------------------------------------------------------------- fitur
+
+async def resolve_destination(code: str, ui: str) -> tuple[dict, dict]:
+    """(untuk ditampilkan, untuk kata kunci). Kata kunci selalu versi Indonesia karena
+    kolom region di TheHistoryOfIndonesia berejaan Indonesia."""
+    shown = destination_of(await get_city(code, ui))
+    if ui == "id":
+        return shown, shown
+    return shown, destination_of(await get_city(code, "id"))
+
+
+async def build_heritage(shown: dict, keyed: dict, ui: str, kind: str | None, limit: int) -> dict:
+    keywords = heritage_keywords(keyed)
+    found: dict[int, dict] = {}
+    cached_any, stale_age, error = False, None, None
+
+    for keyword in keywords:
+        try:
+            items, cached, stale = await history_events(keyword, kind=kind, limit=HISTORY_MAX_LIMIT)
+        except UpstreamError as e:
+            error = e
+            continue
+        cached_any = cached_any or cached
+        if stale is not None:
+            stale_age = stale if stale_age is None else max(stale_age, stale)
+        for item in items:
+            if item.get("id") is not None and in_destination(item, keyed):
+                found.setdefault(item["id"], item)
+        if len(found) >= limit:
+            break
+
+    status = failed_status("thehistoryofid", HISTORY_NAME, error.code, ui, error.detail) \
+        if not found and error is not None \
+        else ok_status("thehistoryofid", cached=cached_any, stale_age=stale_age)
+
+    items = sorted(found.values(),
+                   key=lambda i: (i.get("year") is None, i.get("year") or 0, i.get("name") or ""))
+    return {"destination": shown, "source": status, "keywords": keywords,
+            "count": len(items[:limit]), "items": items[:limit]}
+
+
+async def build_courses(shown: dict, keyed: dict, ui: str, limit: int, matched_only: bool) -> dict:
+    try:
+        courses, cached, stale = await edvanta_classes(per_page=EDVANTA_PER_PAGE)
+    except UpstreamError as e:
+        return {"destination": shown,
+                "source": failed_status("edvanta", EDVANTA_NAME, e.code, ui, e.detail),
+                "count": 0, "matched_count": 0, "items": []}
+
+    ranked = rank_courses(courses, keyed, len(courses) or 1 if matched_only else limit)
+    if matched_only:
+        ranked = [c for c in ranked if c["matched"]][:limit]
+    return {"destination": shown, "source": ok_status("edvanta", cached=cached, stale_age=stale),
+            "count": len(ranked), "matched_count": sum(1 for c in ranked if c["matched"]),
+            "items": ranked}
+
+
+# ------------------------------------------------------------------- endpoint
+
+Ui = Literal["en", "id"]
+CityCode = Path(description="Kode kota/kabupaten LingoGo, mis. 3578", min_length=2, max_length=10)
+
+app = FastAPI(
+    title="LingoGo Integration Service",
+    version="1.0.0",
+    description=("Panduan destinasi: frasa LingoGo + sejarah dari TheHistoryOfIndonesia "
+                 "(`GET /public/events`) + kelas dari Edvanta (`GET /classes`).\n\n"
+                 "Auth: `X-API-Key` (kelompok lain) atau `Authorization: Bearer <JWT>` "
+                 "(pengguna aplikasi). Hanya `/health` yang terbuka."),
+    openapi_tags=[
+        {"name": "system", "description": "Kesehatan service & status mitra"},
+        {"name": "heritage", "description": "Sejarah destinasi — TheHistoryOfIndonesia"},
+        {"name": "courses", "description": "Rekomendasi kelas — Edvanta"},
+        {"name": "guide", "description": "Gabungan LingoGo + dua kelompok lain"},
+    ],
+)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=["*"])
+
+
+@app.get("/health", tags=["system"], summary="Cek service hidup")
+def health():
+    return {"service": "integration-service", "status": "ok",
+            "partners": ["thehistoryofid", "edvanta"],
+            "configured": {"lingogo": bool(LINGOGO_API_KEY),
+                           "thehistoryofid": bool(HISTORY_API_KEY),
+                           "edvanta": bool(EDVANTA_API_KEY)},
+            "cache_entries": len(_cache)}
+
+
+@app.get("/partners", response_model=list[SourceStatus], tags=["system"],
+         summary="Status hidup/mati tiap kelompok mitra",
+         description="Memanggil satu endpoint ringan di tiap mitra. Dipakai untuk bukti "
+                     "integrasi dan banner di aplikasi.")
+async def partners(ui: Ui = "id", _: Principal = Depends(get_principal)):
+    out = []
+    try:
+        _, cached, stale = await history_events("Jakarta", limit=1)
+        out.append(ok_status("thehistoryofid", cached=cached, stale_age=stale))
+    except UpstreamError as e:
+        out.append(failed_status("thehistoryofid", HISTORY_NAME, e.code, ui, e.detail))
+    try:
+        _, cached, stale = await edvanta_classes(per_page=1)
+        out.append(ok_status("edvanta", cached=cached, stale_age=stale))
+    except UpstreamError as e:
+        out.append(failed_status("edvanta", EDVANTA_NAME, e.code, ui, e.detail))
+    return out
+
+
+@app.get("/destinations/{city_code}/heritage", response_model=Heritage, tags=["heritage"],
+         summary="Peristiwa & tokoh sejarah di destinasi",
+         description="Sumber: `GET /public/events` TheHistoryOfIndonesia. Hasil mereka "
+                     "disaring agar hanya menyisakan item yang letaknya di provinsi "
+                     "destinasi, lalu diurutkan menurut tahun. Kalau layanan mereka mati, "
+                     "`source.available` false dan `items` kosong — status tetap 200.")
+async def destination_heritage(
+    city_code: str = CityCode,
+    ui: Ui = "id",
+    kind: Literal["event", "figure"] | None = Query(None, description="Batasi ke peristiwa atau tokoh"),
+    limit: int = Query(20, ge=1, le=50),
+    _: Principal = Depends(get_principal),
+):
+    shown, keyed = await resolve_destination(city_code, ui)
+    return await build_heritage(shown, keyed, ui, kind, limit)
+
+
+@app.get("/destinations/{city_code}/courses", response_model=Courses, tags=["courses"],
+         summary="Kelas belajar yang relevan dengan destinasi",
+         description="Sumber: `GET /classes` Edvanta. Katalog mereka diberi skor terhadap "
+                     "bahasa daerah, nama kota/provinsi, dan kata tema bahasa/budaya. Kelas "
+                     "tanpa kecocokan tetap ikut dengan `matched: false` kecuali "
+                     "`matched_only=true`.")
+async def destination_courses(
+    city_code: str = CityCode,
+    ui: Ui = "id",
+    limit: int = Query(10, ge=1, le=50),
+    matched_only: bool = Query(False, description="Hanya kelas yang cocok dengan tema destinasi"),
+    _: Principal = Depends(get_principal),
+):
+    shown, keyed = await resolve_destination(city_code, ui)
+    return await build_courses(shown, keyed, ui, limit, matched_only)
+
+
+@app.get("/destinations/{city_code}/guide", response_model=DestinationGuide, tags=["guide"],
+         summary="Panduan destinasi: frasa + sejarah + kelas dalam satu panggilan",
+         description="Tiap bagian membawa `source` sendiri, jadi satu mitra mati hanya "
+                     "mengosongkan bagiannya. `degraded: true` berarti minimal satu sumber "
+                     "tidak segar — pakai untuk banner di aplikasi.")
+async def destination_guide(
+    city_code: str = CityCode,
+    ui: Ui = "id",
+    pron: Ui | None = Query(None, description="Gaya pelafalan; default = ui"),
+    phrases: int = Query(5, ge=0, le=20, description="Jumlah frasa pratinjau"),
+    heritage_limit: int = Query(8, ge=1, le=50),
+    courses_limit: int = Query(5, ge=1, le=50),
+    _: Principal = Depends(get_principal),
+):
+    shown, keyed = await resolve_destination(city_code, ui)
+    book = await get_phrasebook(city_code, ui, pron or ui) if phrases else None
+    heritage = await build_heritage(shown, keyed, ui, None, heritage_limit)
+    courses = await build_courses(shown, keyed, ui, courses_limit, False)
+    return {"destination": shown, "phrases": phrase_teasers(book, phrases),
+            "heritage": heritage, "courses": courses,
+            "degraded": bool(heritage["source"].get("degraded") or courses["source"].get("degraded"))}
