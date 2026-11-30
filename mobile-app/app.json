@@ -9,15 +9,26 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0E6E62"
+      "backgroundColor": "#0C7C58"
     },
     "android": {
       "package": "id.stei.lingogo",
+      "versionCode": 1,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0E6E62"
+        "backgroundColor": "#0C7C58"
       }
     },
-    "plugins": ["expo-secure-store", "expo-status-bar", "expo-font"]
+    "plugins": [
+      "expo-secure-store",
+      "expo-status-bar",
+      "expo-font"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "8091f54d-94d1-4209-b5b5-ca0faca52ded"
+      }
+    },
+    "owner": "fathystei"
   }
 }
