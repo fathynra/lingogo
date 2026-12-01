@@ -53,7 +53,7 @@ services:
     image: nginx:1.28-alpine
     depends_on: [phrase-service, user-service]
     ports:
-      - "${GATEWAY_PORT:-8080}:80"   # uji di jaringan lokal; akses publik lewat tunnel
+      - "${GATEWAY_PORT:-80}:80"     # 80 di STB (cloudflared host -> localhost:80); 8080 di laptop
     volumes:
       - ./gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./gateway/proxy_params.conf:/etc/nginx/proxy_params.conf:ro

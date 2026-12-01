@@ -367,7 +367,7 @@ membacanya saat penyemaian dan akan berhenti bila tidak ditemukan.
 | `API_KEYS` | `nama:kunci` dipisah koma, satu per kelompok |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Akun admin, dibuat saat start bila belum ada |
 | `DEMO_EMAIL`, `DEMO_PASSWORD` | Akun uji untuk penilai dan kelompok lain |
-| `GATEWAY_PORT` | Port gateway di host; 80 bila cloudflared berjalan di host |
+| `GATEWAY_PORT` | Port gateway di host. **Harus 80 di STB**; 8080 hanya untuk uji di laptop |
 | `TUNNEL_TOKEN` | Hanya dipakai bila tunnel dijalankan sebagai container |
 | `GEMINI_API_KEY` | Kunci Gemini untuk endpoint terjemahan; kosong = fitur itu mati |
 | `GEMINI_MODEL` | Model utama, bawaan `gemini-3.8-flash` |
@@ -381,6 +381,13 @@ Berkas `.env` tidak pernah dimasukkan ke repositori.
 Cloudflared dipasang sebagai service systemd di host STB, bukan sebagai container.
 Konfigurasi ingress dari dashboard mengarahkan `lingogo.stei.site/api/*` ke
 `http://localhost:80`, sehingga `GATEWAY_PORT` harus bernilai 80.
+
+Nilai lain menghasilkan gejala yang menyesatkan: seluruh container sehat, `docker compose
+ps` bersih, `curl` ke port lokal berhasil, tetapi domain publik membalas 502 karena
+cloudflared tidak menemukan apa pun di port 80. Gejala itu baru muncul saat container
+gateway dibuat ulang, bukan saat `.env` diubah, sehingga penyebabnya mudah tertukar
+dengan perubahan lain yang dikerjakan bersamaan. Karena itu `scripts/deploy.sh` berhenti
+lebih awal bila `GATEWAY_PORT` bukan 80.
 
 Hanya boleh ada satu cloudflared aktif untuk satu token. Bila dua connector hidup
 bersamaan, Cloudflare membagi lalu lintas ke keduanya, dan karena tiap host memiliki
