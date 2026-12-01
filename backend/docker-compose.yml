@@ -23,7 +23,9 @@ services:
       DB_PATH: /data/phrases.db
       DATABASE_DIR: /database
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}      # kosong = endpoint translate mati, sisanya jalan
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+      GEMINI_FALLBACK_MODELS: ${GEMINI_FALLBACK_MODELS:-gemini-3.5-flash,gemini-flash-latest}
+      GEMINI_TIMEOUT: ${GEMINI_TIMEOUT:-15}
     volumes:
       - phrase_data:/data
       - ../database:/database:ro                    # sumber data CSV (read-only)

@@ -5,6 +5,7 @@ jaringan tempat aplikasi dipakai belum tentu bisa menjangkau googleapis.com, dan
 tidak perlu ikut tertanam di dalam APK yang dibagikan.
 """
 
+import asyncio
 import json
 
 import httpx
@@ -47,7 +48,21 @@ MESSAGES = {
         "id": "Terjemahan tidak dapat dibuat untuk kalimat itu.",
         "en": "A translation could not be produced for that sentence.",
     },
+    "busy": {
+        "id": "Layanan terjemahan sedang sibuk, coba lagi sebentar.",
+        "en": "The translation service is busy, please try again shortly.",
+    },
+    "model": {
+        "id": "Model terjemahan tidak tersedia untuk kunci ini.",
+        "en": "The translation model is not available for this API key.",
+    },
 }
+
+# Google menutup model lama bagi proyek baru, dan model terbaru sering kebanjiran
+# permintaan. Keduanya gagal dengan cara yang bisa dipulihkan: coba model berikutnya.
+_RETRYABLE = (500, 503)
+_RETIRED = (404,)
+_BACKOFF_SECONDS = 0.8
 
 # Status upstream yang tidak boleh diteruskan apa adanya. 401/403 dari Google berarti
 # API key server yang bermasalah, bukan sesi pengguna; meneruskannya akan membuat
@@ -107,23 +122,40 @@ async def translate(sentence: str, language, ui: str = "id") -> dict:
             "temperature": 0.3,
         },
     }
-    url = f"{BASE}/{config.GEMINI_MODEL}:generateContent"
     headers = {"x-goog-api-key": config.GEMINI_API_KEY, "Content-Type": "application/json"}
+    models = config.gemini_models()
 
-    try:
-        async with httpx.AsyncClient(timeout=config.GEMINI_TIMEOUT) as client:
-            res = await client.post(url, json=body, headers=headers)
-    except httpx.TimeoutException:
-        raise _fail("timeout", ui, 504)
-    except httpx.HTTPError:
-        raise _fail("upstream", ui)
+    res = None
+    model_used = None
+    last = "upstream"
+    async with httpx.AsyncClient(timeout=config.GEMINI_TIMEOUT) as client:
+        for position, model in enumerate(models):
+            try:
+                res = await client.post(f"{BASE}/{model}:generateContent", json=body, headers=headers)
+            except httpx.TimeoutException:
+                raise _fail("timeout", ui, 504)
+            except httpx.HTTPError:
+                raise _fail("upstream", ui)
 
-    if res.status_code == 429:
-        raise _fail("quota", ui, 429)
-    if res.status_code >= 400:
-        # Alasan aslinya masuk log server; pengguna cukup tahu layanannya gagal.
-        print(f"[translate] gemini HTTP {res.status_code}: {res.text[:300]}", flush=True)
-        raise _fail("upstream", ui)
+            if res.status_code == 429:
+                # Kuota menempel pada kunci, bukan pada model: model lain pun akan ditolak.
+                raise _fail("quota", ui, 429)
+            if res.status_code < 400:
+                model_used = model
+                break
+
+            print(f"[translate] {model} HTTP {res.status_code}: {res.text[:300]}", flush=True)
+            if res.status_code in _RETRYABLE:
+                last = "busy"
+            elif res.status_code in _RETIRED:
+                last = "model"
+            else:
+                raise _fail("upstream", ui)
+            if position + 1 < len(models):
+                await asyncio.sleep(_BACKOFF_SECONDS)
+
+    if model_used is None:
+        raise _fail(last, ui, 503 if last == "busy" else _UPSTREAM_FAILURE)
 
     try:
         raw = _text_of(res.json())
@@ -146,6 +178,7 @@ async def translate(sentence: str, language, ui: str = "id") -> dict:
 
     return {
         "source": text,
+        "model": model_used,
         "translation": str(parsed["translation"]).strip(),
         "pronunciation": clean("pronunciation"),
         "back_translation": clean("back_translation"),

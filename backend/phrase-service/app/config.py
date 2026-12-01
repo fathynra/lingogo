@@ -13,8 +13,21 @@ JWT_ALGORITHM = "HS256"
 
 # Terjemahan AI. Kosong = endpoint translate mematikan diri (503), service tetap jalan.
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "25"))
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+# Dicoba berurutan bila model utama ditutup Google atau sedang kebanjiran permintaan.
+GEMINI_FALLBACK_RAW = os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash,gemini-flash-latest")
+# Per percobaan, bukan total. Harus lebih kecil dari proxy_read_timeout gateway.
+GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "15"))
+
+
+def gemini_models():
+    """Model utama lalu cadangannya, tanpa duplikat."""
+    names = [GEMINI_MODEL.strip()]
+    for item in GEMINI_FALLBACK_RAW.split(","):
+        name = item.strip()
+        if name and name not in names:
+            names.append(name)
+    return [n for n in names if n]
 
 # Format: "kelompok1:kunci1,kelompok2:kunci2"
 API_KEYS_RAW = os.getenv("API_KEYS", "")

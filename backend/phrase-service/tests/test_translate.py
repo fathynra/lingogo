@@ -33,10 +33,16 @@ class FakeResponse:
 
 
 class FakeClient:
-    """Menggantikan httpx.AsyncClient. Menyimpan permintaan terakhir untuk diperiksa."""
+    """Menggantikan httpx.AsyncClient.
+
+    `result` berlaku untuk semua model; `per_model` menimpanya untuk model tertentu,
+    sehingga rantai model cadangan bisa diuji. `urls` merekam urutan pemanggilan.
+    """
 
     result = None
+    per_model = {}
     sent = None
+    urls = []
 
     def __init__(self, *a, **kw):
         pass
@@ -49,19 +55,26 @@ class FakeClient:
 
     async def post(self, url, json=None, headers=None):
         FakeClient.sent = {"url": url, "body": json, "headers": headers}
-        if isinstance(FakeClient.result, Exception):
-            raise FakeClient.result
-        return FakeClient.result
+        FakeClient.urls.append(url)
+        model = url.rsplit("/", 1)[-1].split(":")[0]
+        outcome = FakeClient.per_model.get(model, FakeClient.result)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
 
 
 @pytest.fixture
 def gemini(monkeypatch):
     """Kunci terpasang dan Gemini dipalsukan. Pemanggil mengatur balasannya."""
     monkeypatch.setattr(config, "GEMINI_API_KEY", "kunci-tes")
-    monkeypatch.setattr(config, "GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setattr(config, "GEMINI_MODEL", "gemini-3.8-flash")
+    monkeypatch.setattr(config, "GEMINI_FALLBACK_RAW", "gemini-3.5-flash,gemini-flash-latest")
+    monkeypatch.setattr(tr, "_BACKOFF_SECONDS", 0)      # tes tidak perlu menunggu
     monkeypatch.setattr(tr.httpx, "AsyncClient", FakeClient)
     FakeClient.result = FakeResponse(raw=json.dumps(ANSWER))
+    FakeClient.per_model = {}
     FakeClient.sent = None
+    FakeClient.urls = []
     return FakeClient
 
 
@@ -79,13 +92,13 @@ def test_terjemahan_berhasil(client, user, gemini):
     assert j["note"] == ANSWER["note"]
     assert j["source"] == BODY["sentence"]
     assert j["language"]["code"] == "jv_ID"
-    assert j["generated_by"] == "gemini-2.5-flash"
+    assert j["generated_by"] == "gemini-3.8-flash"
 
 
 def test_permintaan_ke_gemini_benar(client, user, gemini):
     client.post(URL, params={"ui": "id"}, json=BODY, headers=user)
     sent = gemini.sent
-    assert "gemini-2.5-flash:generateContent" in sent["url"]
+    assert "gemini-3.8-flash:generateContent" in sent["url"]
     assert sent["headers"]["x-goog-api-key"] == "kunci-tes"
     cfg = sent["body"]["generationConfig"]
     assert cfg["responseMimeType"] == "application/json"
@@ -141,6 +154,52 @@ def test_balasan_tanpa_kandidat(client, user, gemini):
 def test_balasan_bukan_json(client, user, gemini):
     gemini.result = FakeResponse(raw="maaf, saya tidak bisa")
     assert client.post(URL, json=BODY, headers=user).status_code == 502
+
+
+def test_model_utama_sibuk_jatuh_ke_cadangan(client, user, gemini):
+    """503 UNAVAILABLE dari Google bisa dipulihkan: model berikutnya dicoba."""
+    gemini.per_model = {
+        "gemini-3.8-flash": FakeResponse(status_code=503, payload={
+            "error": {"message": "This model is currently experiencing high demand."}}),
+        "gemini-3.5-flash": FakeResponse(raw=json.dumps(ANSWER)),
+    }
+    r = client.post(URL, params={"ui": "id"}, json=BODY, headers=user)
+    assert r.status_code == 200
+    assert r.json()["generated_by"] == "gemini-3.5-flash"
+    assert len(gemini.urls) == 2
+
+
+def test_model_utama_ditutup_jatuh_ke_cadangan(client, user, gemini):
+    """404 'no longer available to new users' juga dilanjutkan ke model berikutnya."""
+    gemini.per_model = {
+        "gemini-3.8-flash": FakeResponse(status_code=404, payload={
+            "error": {"message": "This model is no longer available to new users."}}),
+        "gemini-3.5-flash": FakeResponse(raw=json.dumps(ANSWER)),
+    }
+    r = client.post(URL, json=BODY, headers=user)
+    assert r.status_code == 200 and r.json()["generated_by"] == "gemini-3.5-flash"
+
+
+def test_semua_model_sibuk(client, user, gemini):
+    gemini.result = FakeResponse(status_code=503, payload={
+        "error": {"message": "This model is currently experiencing high demand."}})
+    r = client.post(URL, params={"ui": "id"}, json=BODY, headers=user)
+    assert r.status_code == 503 and "sibuk" in r.json()["detail"]
+    assert len(gemini.urls) == 3        # utama + dua cadangan
+
+
+def test_semua_model_ditutup(client, user, gemini):
+    gemini.result = FakeResponse(status_code=404, payload={
+        "error": {"message": "This model is no longer available to new users."}})
+    r = client.post(URL, params={"ui": "id"}, json=BODY, headers=user)
+    assert r.status_code == 502 and "tidak tersedia" in r.json()["detail"]
+
+
+def test_kuota_tidak_mencoba_model_lain(client, user, gemini):
+    """Kuota menempel pada kunci, jadi mencoba model lain hanya memperlambat."""
+    gemini.result = FakeResponse(status_code=429, payload={})
+    assert client.post(URL, json=BODY, headers=user).status_code == 429
+    assert len(gemini.urls) == 1
 
 
 def test_bahasa_tidak_ada(client, user, gemini):

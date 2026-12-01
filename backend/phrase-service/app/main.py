@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import config, db, repository as repo, schemas, seed, translate as translate_ai
+from . import db, repository as repo, schemas, seed, translate as translate_ai
 from .security import Principal, get_principal, require_admin
 
 Ui = Literal["en", "id"]
@@ -115,7 +115,8 @@ async def translate_sentence(code: str, payload: schemas.TranslateRequest, ui: U
                              _: Principal = Depends(get_principal)):
     language = run(repo.get_language, code, ui)
     result = await translate_ai.translate(payload.sentence, language, ui)
-    return {**result, "language": language, "generated_by": config.GEMINI_MODEL}
+    # Model yang benar-benar dipakai, bukan yang diminta: bisa jatuh ke cadangan.
+    return {**result, "language": language, "generated_by": result["model"]}
 
 
 # ---------- Phrasebook ----------
