@@ -92,6 +92,21 @@ class CityPhrasebook(Phrasebook):
     available_languages: list[Language] = Field(description="Semua bahasa kota ini (untuk pilihan ganti bahasa)")
 
 
+class TranslateRequest(BaseModel):
+    sentence: str = Field(min_length=1, max_length=200, examples=["Berapa harga tiketnya?"],
+                          description="Kalimat bebas dari pengguna, dalam bahasa antarmuka (ui)")
+
+
+class TranslateResponse(BaseModel):
+    source: str = Field(description="Kalimat asli setelah dirapikan")
+    translation: str = Field(description="Hasil terjemahan dalam bahasa daerah, aksara Latin")
+    pronunciation: str | None = Field(description="Panduan baca per suku kata")
+    back_translation: str | None = Field(description="Arti harfiah terjemahan, untuk memeriksa maknanya")
+    note: str | None = Field(description="Catatan singkat soal kesopanan atau adat setempat")
+    language: Language
+    generated_by: str = Field(description="Model AI yang dipakai")
+
+
 class TranslationUpdate(BaseModel):
     text: str | None = Field(default=None, min_length=1, max_length=300)
     pronunciation_en: str | None = Field(default=None, min_length=1, max_length=300)

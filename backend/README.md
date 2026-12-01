@@ -167,6 +167,31 @@ Batas masukan: nama ≤ 100 karakter, email ≤ 150 karakter, kata sandi 8–72 
 | GET | `/phrases/{key}` | Satu frasa |
 | PUT | `/phrases/{key}/translations/{lang}` | Ubah terjemahan — hanya admin |
 
+### Terjemahan AI — phrase-service
+
+| Method | Path | Keterangan |
+|---|---|---|
+| POST | `/languages/{code}/translate` | Terjemahkan kalimat bebas ke bahasa daerah `code` |
+
+Frasa bawaan hanya mencakup kalimat yang sudah disiapkan. Endpoint ini melengkapinya:
+pengguna menulis kalimatnya sendiri, lalu Gemini menerjemahkannya ke bahasa daerah kota
+yang sedang dibuka. Balasannya berisi terjemahan, panduan pelafalan, arti harfiah untuk
+memeriksa maknanya, dan catatan kesopanan bila perlu.
+
+Yang memanggil Google adalah service ini, bukan aplikasi. Dua alasannya:
+
+- Jaringan tempat aplikasi dipakai belum tentu bisa menjangkau `googleapis.com`. Jaringan
+  kampus di tempat pengujian memblokir resolver DNS luar, jadi panggilan dari perangkat
+  gagal sementara panggilan dari STB berhasil.
+- API key tidak perlu ikut tertanam di dalam APK. Variabel `EXPO_PUBLIC_*` pada Expo
+  disalin ke dalam bundle JavaScript, sehingga kunci yang dipakai aplikasi dapat dibaca
+  siapa pun yang memegang APK-nya.
+
+Bila `GEMINI_API_KEY` kosong, endpoint ini menjawab `503` dan seluruh endpoint lain tetap
+berjalan normal. Galat dari Google tidak diteruskan apa adanya: `401`/`403` dari Google
+berarti kunci server yang bermasalah, bukan sesi pengguna, jadi keduanya dipetakan ke
+`502` agar aplikasi tidak salah menyimpulkan tokennya kedaluwarsa lalu memaksa logout.
+
 ### Contoh
 
 ```bash
@@ -321,6 +346,9 @@ membacanya saat penyemaian dan akan berhenti bila tidak ditemukan.
 | `DEMO_EMAIL`, `DEMO_PASSWORD` | Akun uji untuk penilai dan kelompok lain |
 | `GATEWAY_PORT` | Port gateway di host; 80 bila cloudflared berjalan di host |
 | `TUNNEL_TOKEN` | Hanya dipakai bila tunnel dijalankan sebagai container |
+| `GEMINI_API_KEY` | Kunci Gemini untuk endpoint terjemahan; kosong = fitur itu mati |
+| `GEMINI_MODEL` | Model yang dipakai, bawaan `gemini-2.5-flash` |
+| `GEMINI_TIMEOUT` | Batas waktu panggilan ke Google dalam detik, bawaan 25 |
 
 Berkas `.env` tidak pernah dimasukkan ke repositori.
 
@@ -391,11 +419,11 @@ kondisi tiap service dapat diperiksa dari luar tanpa akses SSH.
 
 | Lingkup | Jumlah | Perkakas |
 |---|---|---|
-| phrase-service | 29 | pytest |
+| phrase-service | 43 | pytest |
 | user-service | 6 | pytest |
 | integration-service | 28 | pytest |
-| Aplikasi mobile | 84 | Jest |
-| **Total** | **147** | |
+| Aplikasi mobile | 76 | Jest |
+| **Total** | **153** | |
 
 Seluruh pengujian berjalan tanpa jaringan: pemanggilan ke kelompok lain dipalsukan,
 sehingga perilaku saat mitra mati dapat diuji secara pasti, bukan secara kebetulan.

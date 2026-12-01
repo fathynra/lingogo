@@ -128,7 +128,10 @@ def postman(base):
             req("Phrasebook per bahasa", "GET", "/languages/ban_ID/phrasebook", query={"ui": "en", "pron": "en"}, test=ok(200)),
             req("Daftar frasa (datar)", "GET", "/phrases", test=ok(200),
                 query={"lang": "jv_ID", "ui": "id", "pron": "id", "category": "greeting"}),
-            req("Satu frasa", "GET", "/phrases/greet_hello", test=ok(200), query={"lang": "jv_ID", "ui": "en"})]),
+            req("Satu frasa", "GET", "/phrases/greet_hello", test=ok(200), query={"lang": "jv_ID", "ui": "en"}),
+            req("Terjemahan AI (butuh GEMINI_API_KEY di server; 503 bila belum diisi)",
+                "POST", "/languages/jv_ID/translate", auth="bearer",
+                body={"sentence": "Berapa harga tiketnya?"}, query={"ui": "id"})]),
         ("Admin (JWT admin)", [
             req("Ubah pelafalan", "PUT", "/phrases/basic_yes/translations/jv_ID", auth="admin",
                 body={"pronunciation_id": "YA"}, test=ok(200))]),

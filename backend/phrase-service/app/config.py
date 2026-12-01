@@ -11,6 +11,11 @@ JWT_SECRET = os.getenv("JWT_SECRET", "")
 JWT_ISSUER = "lingogo"
 JWT_ALGORITHM = "HS256"
 
+# Terjemahan AI. Kosong = endpoint translate mematikan diri (503), service tetap jalan.
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "25"))
+
 # Format: "kelompok1:kunci1,kelompok2:kunci2"
 API_KEYS_RAW = os.getenv("API_KEYS", "")
 

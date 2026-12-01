@@ -13,6 +13,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 
-# Aplikasi mobile punya repositori sendiri (lihat README).
-# Hapus baris ini bila ingin menyatukannya kembali ke repo ini.
+# Aplikasi mobile hanya ada di laptop, tidak dikirim ke GitHub, sehingga kunci API di
+# mobile-app/.env dan mobile-app/eas.json tidak pernah ikut ter-commit. Build APK tetap
+# membacanya dari disk lokal. Lihat mobile-app/.easignore.
 mobile-app/

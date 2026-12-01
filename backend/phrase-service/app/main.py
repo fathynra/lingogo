@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import db, repository as repo, schemas, seed
+from . import config, db, repository as repo, schemas, seed, translate as translate_ai
 from .security import Principal, get_principal, require_admin
 
 Ui = Literal["en", "id"]
@@ -28,7 +28,7 @@ app = FastAPI(
                  "Auth: `X-API-Key` (kelompok lain) atau `Authorization: Bearer <JWT>` (pengguna aplikasi)."),
     lifespan=lifespan,
 )
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "PUT"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST", "PUT"], allow_headers=["*"])
 
 
 def run(fn, *args, **kwargs):
@@ -103,6 +103,19 @@ def list_languages(ui: Ui = "en", _: Principal = Depends(get_principal)):
 @app.get("/languages/{code}", response_model=schemas.Language, tags=["language"], summary="Detail satu bahasa")
 def get_language(code: str, ui: Ui = "en", _: Principal = Depends(get_principal)):
     return run(repo.get_language, code, ui)
+
+
+@app.post("/languages/{code}/translate", response_model=schemas.TranslateResponse,
+          tags=["language"], summary="Terjemahkan kalimat bebas ke bahasa daerah (AI)",
+          description="Kalimat pengguna diterjemahkan oleh Gemini ke bahasa daerah `code`. "
+                      "Panggilan ke Google dilakukan dari service ini, sehingga aplikasi "
+                      "tidak perlu menyimpan API key maupun menjangkau googleapis.com. "
+                      "Balasan 503 berarti fitur ini belum diaktifkan di server.")
+async def translate_sentence(code: str, payload: schemas.TranslateRequest, ui: Ui = "en",
+                             _: Principal = Depends(get_principal)):
+    language = run(repo.get_language, code, ui)
+    result = await translate_ai.translate(payload.sentence, language, ui)
+    return {**result, "language": language, "generated_by": config.GEMINI_MODEL}
 
 
 # ---------- Phrasebook ----------

@@ -972,6 +972,43 @@
               }
             }
           ]
+        },
+        {
+          "name": "Terjemahan AI (butuh GEMINI_API_KEY di server; 503 bila belum diisi)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/languages/jv_ID/translate?ui=id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "languages",
+                "jv_ID",
+                "translate"
+              ],
+              "query": [
+                {
+                  "key": "ui",
+                  "value": "id"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sentence\": \"Berapa harga tiketnya?\"\n}"
+            }
+          }
         }
       ]
     },
