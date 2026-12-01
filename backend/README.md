@@ -199,7 +199,11 @@ keduanya bersifat sementara atau bisa dialihkan:
 | `429` | Kuota kunci habis | Langsung berhenti; kuota menempel pada kunci, model lain pun ditolak |
 
 Daftar model yang dicoba adalah `GEMINI_MODEL` lalu `GEMINI_FALLBACK_MODELS` secara
-berurutan, dengan jeda singkat di antaranya. Yang dilaporkan di `generated_by` adalah
+berurutan, dengan jeda singkat di antaranya. Rantai bawaannya mencampur model penuh dan
+model `-lite`: untuk frasa pendek beserta panduan bacanya kemampuan model lite sudah
+cukup, sementara kapasitasnya jauh lebih lega saat model terbaru kebanjiran permintaan.
+Bila seluruh rantai menjawab `503`, yang jenuh adalah kuota tier itu sendiri, bukan satu
+model, dan tidak ada konfigurasi yang bisa mengakalinya. Yang dilaporkan di `generated_by` adalah
 model yang benar-benar menjawab, bukan yang diminta, sehingga terlihat bila yang terpakai
 adalah cadangan. Daftar model yang melayani `generateContent` untuk sebuah kunci bisa
 dilihat lewat `GET /v1beta/models`; perlu dicatat bahwa daftar itu dapat memuat model yang

@@ -15,7 +15,7 @@ JWT_ALGORITHM = "HS256"
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 # Dicoba berurutan bila model utama ditutup Google atau sedang kebanjiran permintaan.
-GEMINI_FALLBACK_RAW = os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash,gemini-flash-latest")
+GEMINI_FALLBACK_RAW = os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-flash-latest")
 # Per percobaan, bukan total. Harus lebih kecil dari proxy_read_timeout gateway.
 GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "15"))
 
