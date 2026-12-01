@@ -180,9 +180,10 @@ memeriksa maknanya, dan catatan kesopanan bila perlu.
 
 Yang memanggil Google adalah service ini, bukan aplikasi. Dua alasannya:
 
-- Jaringan tempat aplikasi dipakai belum tentu bisa menjangkau `googleapis.com`. Jaringan
-  kampus di tempat pengujian memblokir resolver DNS luar, jadi panggilan dari perangkat
-  gagal sementara panggilan dari STB berhasil.
+- Jaringan tempat aplikasi dipakai belum tentu dapat menjangkau `googleapis.com`. Saat
+  pengujian, panggilan langsung dari perangkat gagal sementara panggilan dari STB pada
+  jaringan yang sama berhasil; penyebab di sisi perangkat tidak pernah dipastikan. Dengan
+  panggilan dipindah ke server, hal itu tidak lagi menentukan apakah fitur ini jalan.
 - API key tidak perlu ikut tertanam di dalam APK. Variabel `EXPO_PUBLIC_*` pada Expo
   disalin ke dalam bundle JavaScript, sehingga kunci yang dipakai aplikasi dapat dibaca
   siapa pun yang memegang APK-nya.
@@ -361,6 +362,13 @@ Konfigurasi ingress dari dashboard mengarahkan `lingogo.stei.site/api/*` ke
 Hanya boleh ada satu cloudflared aktif untuk satu token. Bila dua connector hidup
 bersamaan, Cloudflare membagi lalu lintas ke keduanya, dan karena tiap host memiliki
 berkas `users.db` sendiri, sesi pengguna menjadi tidak konsisten.
+
+Tersedia juga profil `tunnel` di `docker-compose.yml` untuk menjalankan cloudflared
+sebagai container, dipakai di mesin yang tidak memasangnya di host. Container itu memakai
+`network_mode: "service:gateway"` agar ikut namespace jaringan gateway, sehingga ingress
+yang menunjuk ke `http://localhost:80` sampai ke nginx. Tanpa itu, `localhost` adalah
+milik container cloudflared sendiri, tidak ada apa pun di port 80, dan Cloudflare
+menjawab error 1033.
 
 ### Ketahanan setelah mati listrik
 

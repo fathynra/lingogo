@@ -64,6 +64,10 @@ services:
     image: cloudflare/cloudflared:latest
     command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN:-}
     depends_on: [gateway]
+    # Ikut namespace jaringan gateway, supaya ingress tunnel yang menunjuk ke
+    # http://localhost:80 sampai ke nginx. Tanpa ini, localhost milik container
+    # cloudflared sendiri dan tidak ada apa pun di port 80 -> error 1033.
+    network_mode: "service:gateway"
     profiles: ["tunnel"]
     mem_limit: 96m
     cpus: 0.25
