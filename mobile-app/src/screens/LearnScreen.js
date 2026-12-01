@@ -1,6 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import {
+  Linking, Pressable, ScrollView, Text, View,
+} from 'react-native';
 
 import {
   Card, EmptyState, ErrorState, GreenHeader, Loading, RoundIcon, Screen, SourceNotice,
@@ -9,7 +11,7 @@ import { useAsync } from '../components/useAsync';
 import { useAuth } from '../context/AuthContext';
 import { t } from '../i18n';
 import * as Api from '../services/ApiService';
-import { colors, type } from '../theme';
+import { colors, radius, type } from '../theme';
 
 const tahun = (item) => {
   if (item.year == null) return null;
@@ -149,6 +151,50 @@ export default function LearnScreen({ route, navigation }) {
           </View>
         </Section>
 
+        {(heritage?.materials || []).length ? (
+          <View style={{ gap: 12 }}>
+            <View>
+              <Text style={type.section}>{t(ui, 'materi')}</Text>
+              <Text style={type.small}>
+                {heritage.scope === 'provinsi' ? t(ui, 'materiProvinsi')
+                  : heritage.scope === 'wilayah' ? t(ui, 'materiWilayah')
+                    : t(ui, 'materiNasional')}
+              </Text>
+            </View>
+            {heritage.materials.map((m) => (
+              <Card key={m.id} style={{ gap: 6 }}>
+                <Text style={type.section}>{m.title}</Text>
+                {m.era ? <Text style={type.small}>{m.era}</Text> : null}
+                {m.summary
+                  ? <Text style={type.body} numberOfLines={4}>{m.summary}</Text>
+                  : null}
+                {m.video_url ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => Linking.openURL(m.video_url).catch(() => {})}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 8,
+                      alignSelf: 'flex-start',
+                      backgroundColor: colors.mint,
+                      borderRadius: radius.pill,
+                      paddingHorizontal: 14,
+                      paddingVertical: 8,
+                      marginTop: 2,
+                    }}
+                  >
+                    <Ionicons name="logo-youtube" size={16} color={colors.green600} />
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: colors.green600 }}>
+                      {t(ui, 'tontonVideo')}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </Card>
+            ))}
+          </View>
+        ) : null}
+
         <Section
           title={t(ui, 'kelas')}
           source={courses?.source}
@@ -160,16 +206,25 @@ export default function LearnScreen({ route, navigation }) {
         >
           <View style={{ gap: 12 }}>
             {(courses?.items || []).map((c) => (
-              <Card key={c.id} style={{ gap: 4 }}>
-                <Text style={type.section}>{c.title}</Text>
-                <Text style={type.small}>
-                  {c.category || t(ui, 'umum')}
-                  {c.matched ? ` · ${t(ui, 'sesuaiDestinasi')}` : ''}
-                </Text>
-                {c.description
-                  ? <Text style={type.body} numberOfLines={3}>{c.description}</Text>
-                  : null}
-              </Card>
+              <Pressable
+                key={c.id}
+                accessibilityRole="button"
+                onPress={() => navigation.navigate('Class', { course: c })}
+              >
+                <Card style={{ gap: 4 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <Text style={[type.section, { flex: 1 }]}>{c.title}</Text>
+                    <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+                  </View>
+                  <Text style={type.small}>
+                    {c.category || t(ui, 'umum')}
+                    {c.matched ? ` · ${t(ui, 'sesuaiDestinasi')}` : ''}
+                  </Text>
+                  {c.description
+                    ? <Text style={type.body} numberOfLines={3}>{c.description}</Text>
+                    : null}
+                </Card>
+              </Pressable>
             ))}
           </View>
         </Section>

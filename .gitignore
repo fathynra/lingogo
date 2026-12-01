@@ -1,0 +1,18 @@
+# Rahasia: jangan pernah masuk repo.
+.env
+*.env.local
+
+# Dependensi dan hasil build.
+node_modules/
+.expo/
+dist/
+*.apk
+*.aab
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Aplikasi mobile punya repositori sendiri (lihat README).
+# Hapus baris ini bila ingin menyatukannya kembali ke repo ini.
+mobile-app/

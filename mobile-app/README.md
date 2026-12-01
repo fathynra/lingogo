@@ -25,6 +25,8 @@ eas build -p android --profile preview
 ```
 
 URL API dan kunci kelompok mitra untuk APK diambil dari `eas.json` (profile `preview`).
+Tambahkan `EXPO_PUBLIC_GEMINI_API_KEY` di sana sebelum build bila fitur terjemahan AI
+ingin aktif di APK.
 
 ## Struktur
 
@@ -35,14 +37,16 @@ src/
   i18n.js                   seluruh teks antarmuka dalam id dan en
   theme.js                  warna, gradien, radius — diambil dari Figma
   services/ApiService.js    semua pemanggilan jaringan
+  services/GeminiService.js terjemahan AI lewat Gemini API
   utils/guide.js            penggabungan & penyaringan bahan belajar untuk jalur langsung
   utils/validators.js       validasi form, pesannya ikut bahasa
   context/AuthContext.js    sesi login, pemulihan sesi, preferensi
   navigation/AppNavigator.js  stack (sebelum login) + tab (sesudah login)
   components/ui.js          kepala hijau, tombol, input, kartu, keadaan kosong/gagal
+  components/TranslateBar.js  terjemahan AI di layar Frasa
   components/useAsync.js    pola memuat / gagal / berisi
-  screens/                  7 layar
-__tests__/                  52 tes Jest
+  screens/                  8 layar
+__tests__/                  84 tes Jest
 ```
 
 ## Layar dan navigasi
@@ -56,12 +60,29 @@ dengan satu stack di dalam tab Cari.
 | Masuk | Email dan kata sandi | Email wajib & berformat benar, kata sandi wajib |
 | Daftar | Nama, email, kata sandi | Nama maks. 100, email valid maks. 150, kata sandi 8–72 |
 | Cari (tab) | Sapaan, kolom pencarian di dalam kepala hijau, hasil dengan provinsi | Pencarian maks. 60 karakter |
-| Frasa | Chip bahasa daerah, kategori buka-tutup bertitik warna, kartu frasa | – |
-| Belajar (tab) | Jejak sejarah dan kelas untuk destinasi terakhir, atau untuk kota yang dibuka dari layar Frasa | – |
+| Frasa | Chip bahasa daerah, terjemahan AI, kategori buka-tutup, kartu frasa | Kalimat maks. 200 karakter |
+| Belajar (tab) | Jejak sejarah, materi bab berisi video, dan kelas untuk destinasi | – |
+| Isi kelas | Pelajaran satu kelas beserta materi dan tombol tonton video | – |
 | Pengaturan (tab) | Profil, pilihan bahasa, keluar dengan konfirmasi | – |
 
 Kota yang dibuka disimpan sebagai `default_city` lewat `PATCH /users/me/preferences`,
 jadi tab Belajar tahu destinasi terakhir tanpa harus memilih ulang.
+
+## Terjemahan AI
+
+Di layar Frasa ada satu bar tambahan: pengguna menulis kalimatnya sendiri, lalu Gemini
+menerjemahkannya ke bahasa daerah kota yang sedang dibuka. Bahasa tujuan diambil dari
+konteks layar, jadi pengguna tidak perlu memilih bahasa untuk kedua kalinya.
+
+Hasilnya ditampilkan dengan bentuk yang sama seperti kartu frasa: istilah daerah,
+panduan pelafalan, dan arti baliknya untuk memastikan maksudnya tidak melenceng, plus
+catatan bila ada hal tentang tingkat kesopanan yang perlu diperhatikan. Di bawahnya ada
+peringatan bahwa hasil itu dibuat AI dan perlu diperiksa lagi.
+
+Model tidak berjalan di perangkat maupun di STB; aplikasi hanya memanggil Gemini API
+lewat internet. Bentuk balasannya dipaksa lewat `responseSchema`, jadi tidak perlu
+menebak teks bebas. Bila `EXPO_PUBLIC_GEMINI_API_KEY` kosong, barnya tidak muncul sama
+sekali dan aplikasi tetap utuh.
 
 ## Bahasa
 
@@ -76,8 +97,10 @@ Tab Belajar memakai satu endpoint per kelompok, tidak tumpang tindih:
 
 | Kelompok | Endpoint | Dipakai untuk |
 |---|---|---|
-| TheHistoryOfIndonesia | `GET /api/public/events` | Peristiwa & tokoh sejarah di destinasi |
+| TheHistoryOfIndonesia | `GET /api/public/events` | Peristiwa dan tokoh sejarah di destinasi |
+| TheHistoryOfIndonesia | `GET /api/public/learning-path` | Materi bab beserta ringkasan dan video |
 | Edvanta | `GET /api/classes` | Kelas untuk melanjutkan belajar |
+| Edvanta | `GET /api/lessons` | Isi satu kelas: pelajaran, materi, tautan video |
 
 Aplikasi punya **dua jalur** ke data itu dan memilih sendiri:
 
@@ -114,14 +137,15 @@ sendiri dan selalu tampil.
 npm test
 ```
 
-52 tes Jest, tanpa jaringan.
+84 tes Jest, tanpa jaringan.
 
 | Berkas | Yang diuji | Jumlah |
 |---|---|---|
 | `validators.test.js` | Validasi login, daftar, pencarian; batas mengikuti backend; pesan dua bahasa; kelengkapan dan keterpakaian seluruh teks i18n | 15 |
-| `guide.test.js` | Kata kunci kota/provinsi, penyaringan letak, urutan tahun, skor relevansi kelas, pesan dua bahasa | 12 |
-| `ApiService.test.js` | Login, phrasebook, kota tidak ada, jaringan putus, logout; jalur integrasi, fallback ke jalur langsung, History mati, Edvanta menolak key, key kosong, kedua mitra mati, kata kunci saat `ui=en` | 14 |
-| `screens.test.js` | Semua layar, navigator, App, komponen UI, dan AuthContext dapat dimuat | 11 |
+| `guide.test.js` | Kata kunci kota/provinsi, penyaringan letak, urutan tahun, skor relevansi kelas, pesan dua bahasa, pemilihan materi bertingkat, dan bukti seluruh 38 provinsi dapat materi | 23 |
+| `ApiService.test.js` | Login, phrasebook, kota tidak ada, jaringan putus, logout; jalur integrasi, fallback ke jalur langsung, History mati, Edvanta menolak key, key kosong, kedua mitra mati, kata kunci saat `ui=en`, materi dari learning-path, isi kelas | 22 |
+| `screens.test.js` | Semua layar, navigator, App, komponen UI, dan AuthContext dapat dimuat | 13 |
+| `gemini.test.js` | Terjemahan AI: bahasa tujuan dari konteks, JSON berpagar kode, kuota habis, kunci ditolak, jaringan putus, balasan rusak, fitur mati tanpa kunci | 12 |
 
 ### Tabel uji fungsional
 
@@ -135,7 +159,11 @@ npm test
 | 6 | Cari kota tidak ada | Ketik "london" | "Maaf, kota yang Anda cari tidak ada di database." | |
 | 7 | Lihat frasa | Pilih Surabaya, buka kategori Salam | Kartu frasa: istilah daerah, pelafalan, arti | |
 | 8 | Ganti bahasa kota | Pilih chip bahasa kedua | Frasa dimuat ulang dalam bahasa itu | |
-| 9 | Lanjut belajar | Tekan tombol di bawah daftar kategori, atau buka tab Belajar | Seksi sejarah dan seksi kelas terisi | |
+| 9 | Lanjut belajar | Tekan tombol di bawah daftar kategori, atau buka tab Belajar | Seksi sejarah, materi, dan kelas terisi | |
+| 9b | Buka materi | Tekan Tonton video pada sebuah materi | YouTube terbuka di aplikasi atau browser | |
+| 9c | Buka isi kelas | Ketuk salah satu kelas | Daftar pelajaran muncul beserta materi dan tombol video | |
 | 10 | Kelompok lain mati | Matikan jaringan ke mitra | Kartu pemberitahuan di seksi itu, seksi lain tetap terisi, aplikasi tidak berhenti | |
 | 11 | Ganti bahasa antarmuka | Pengaturan → English | Seluruh teks, label tab, arti, dan pelafalan berganti ke Inggris | |
 | 12 | Keluar | Pengaturan → Keluar → Keluar | Kembali ke Landing, sesi terhapus | |
+| 13 | Terjemahan AI | Tulis kalimat di layar Frasa, tekan Terjemahkan | Muncul istilah daerah, pelafalan, dan arti balik | |
+| 14 | Terjemahan tanpa internet | Matikan data, tekan Terjemahkan | Pesan ramah, aplikasi tidak berhenti | |

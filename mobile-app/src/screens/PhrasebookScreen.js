@@ -7,6 +7,7 @@ import {
 import {
   Card, EmptyState, ErrorState, GreenHeader, HeaderChip, Loading, Screen, SoftButton,
 } from '../components/ui';
+import TranslateBar from '../components/TranslateBar';
 import { useAsync } from '../components/useAsync';
 import { useAuth } from '../context/AuthContext';
 import { t } from '../i18n';
@@ -83,6 +84,8 @@ export default function PhrasebookScreen({ route, navigation }) {
     <Screen>
       {header}
       <ScrollView contentContainerStyle={{ padding: 22, gap: 12 }}>
+        <TranslateBar language={data?.language} ui={ui} />
+
         {data?.language?.is_approximate ? (
           <Card style={{ backgroundColor: colors.mint, borderColor: colors.mintBorder }}>
             <Text style={type.small}>{t(ui, 'perkiraanBahasa')}</Text>

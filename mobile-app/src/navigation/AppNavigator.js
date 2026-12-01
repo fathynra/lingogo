@@ -8,6 +8,7 @@ import { View } from 'react-native';
 import { Loading, Screen } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { t } from '../i18n';
+import ClassScreen from '../screens/ClassScreen';
 import LandingScreen from '../screens/LandingScreen';
 import LearnScreen from '../screens/LearnScreen';
 import LoginScreen from '../screens/LoginScreen';
@@ -40,13 +41,24 @@ function TabIcon({ name, focused }) {
   );
 }
 
-// Stack di dalam tab Cari: hasil pencarian -> frasa kota -> lanjut belajar.
+// Stack di dalam tab Cari: hasil pencarian -> frasa kota -> lanjut belajar -> isi kelas.
 function SearchStack() {
   return (
     <Stack.Navigator screenOptions={bare}>
       <Stack.Screen name="SearchCity" component={SearchCityScreen} />
       <Stack.Screen name="Phrasebook" component={PhrasebookScreen} />
       <Stack.Screen name="Learn" component={LearnScreen} />
+      <Stack.Screen name="Class" component={ClassScreen} />
+    </Stack.Navigator>
+  );
+}
+
+// Tab Belajar juga perlu stack, supaya kelas bisa dibuka isinya.
+function LearnStack() {
+  return (
+    <Stack.Navigator screenOptions={bare}>
+      <Stack.Screen name="LearnHome" component={LearnScreen} />
+      <Stack.Screen name="Class" component={ClassScreen} />
     </Stack.Navigator>
   );
 }
@@ -81,7 +93,7 @@ function MainTabs() {
       />
       <Tab.Screen
         name="Belajar"
-        component={LearnScreen}
+        component={LearnStack}
         options={{ tabBarLabel: t(ui, 'tabBelajar') }}
       />
       <Tab.Screen

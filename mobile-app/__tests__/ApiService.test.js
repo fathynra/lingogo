@@ -205,6 +205,7 @@ describe('panduan destinasi lewat jalur langsung', () => {
     const Api = loadApi();
     routeFetch([
       ['/cities/3578', () => ok(CITY)],
+      ['/public/learning-path', () => Promise.reject(new Error('network'))],
       ['/public/events', () => Promise.reject(new Error('network'))],
       ['/classes', () => ok(CLASSES)],
     ]);
@@ -242,6 +243,7 @@ describe('panduan destinasi lewat jalur langsung', () => {
     const Api = loadApi();
     routeFetch([
       ['/cities/3578', () => ok(CITY)],
+      ['/public/learning-path', () => Promise.reject(new Error('network'))],
       ['/public/events', () => Promise.reject(new Error('network'))],
       ['/classes', () => Promise.reject(new Error('network'))],
     ]);
@@ -271,4 +273,135 @@ describe('panduan destinasi lewat jalur langsung', () => {
     expect(g.heritage.keywords).toEqual(['Surabaya', 'Jawa Timur']);
     expect(g.destination.province).toBe('East Java');   // yang ditampilkan tetap versi en
   });
+});
+
+// ------------------------------------------------ materi sejarah & isi kelas
+const LEARNING_PATH = {
+  totalEras: 1,
+  data: [{
+    id: 1,
+    title: 'Kerajaan Hindu-Buddha',
+    chapters: [
+      {
+        id: 11, title: 'Majapahit', videoUrl: 'https://youtu.be/maja',
+        summary: 'Majapahit berpusat di Trowulan, Jawa Timur.',
+        topicTags: ['majapahit'], questionCount: 3,
+      },
+      {
+        id: 12, title: 'Proklamasi Kemerdekaan', videoUrl: 'https://youtu.be/prok',
+        summary: 'Proklamasi kemerdekaan Indonesia.',
+        topicTags: ['proklamasi'], questionCount: 2,
+      },
+    ],
+  }],
+};
+
+const LESSONS = {
+  page: 1,
+  items: [
+    {
+      id: 'l1', order: 1, title: 'Pengantar Basa Jawa',
+      content: 'Materi pembuka.', video_url: 'https://youtu.be/satu',
+    },
+    { id: 'l2', order: 2, title: 'Unggah-ungguh', content: 'Tingkat tutur.', video_url: '' },
+  ],
+};
+
+describe('materi sejarah ikut di panduan', () => {
+  test('materi diambil dari learning-path dan ditandai cakupannya', async () => {
+    const Api = loadApi();
+    routeFetch([
+      ['/cities/3578', () => ok(CITY)],
+      ['/public/learning-path', () => ok(LEARNING_PATH)],
+      ['/public/events', () => ok(EVENTS)],
+      ['/classes', () => ok(CLASSES)],
+    ]);
+    const g = await Api.getDestinationGuide('T', '3578', 'id');
+    expect(g.heritage.scope).toBe('provinsi');
+    expect(g.heritage.materials[0]).toMatchObject({
+      title: 'Majapahit', video_url: 'https://youtu.be/maja', era: 'Kerajaan Hindu-Buddha',
+    });
+    expect(g.heritage.material_count).toBe(1);
+  });
+
+  test('learning-path hanya dipanggil sekali walau dua destinasi', async () => {
+    const Api = loadApi();
+    routeFetch([
+      ['/cities/', () => ok(CITY)],
+      ['/public/learning-path', () => ok(LEARNING_PATH)],
+      ['/public/events', () => ok(EVENTS)],
+      ['/classes', () => ok(CLASSES)],
+    ]);
+    await Api.getDestinationGuide('T', '3578', 'id');
+    await Api.getDestinationGuide('T', '3471', 'id');
+    const calls = fetch.mock.calls.filter(([url]) => url.includes('/public/learning-path'));
+    expect(calls).toHaveLength(1);
+  });
+
+  test('learning-path mati: peristiwa tetap tampil, materi kosong', async () => {
+    const Api = loadApi();
+    routeFetch([
+      ['/cities/3578', () => ok(CITY)],
+      ['/public/learning-path', () => Promise.reject(new Error('down'))],
+      ['/public/events', () => ok(EVENTS)],
+      ['/classes', () => ok(CLASSES)],
+    ]);
+    const g = await Api.getDestinationGuide('T', '3578', 'id');
+    expect(g.heritage.count).toBe(2);
+    expect(g.heritage.materials).toEqual([]);
+    expect(g.heritage.source.available).toBe(true);
+  });
+});
+
+describe('isi kelas Edvanta', () => {
+  test('mengambil pelajaran satu kelas lengkap dengan video', async () => {
+    const Api = loadApi();
+    routeFetch([['/lessons', () => ok(LESSONS)]]);
+    const r = await Api.getClassLessons('cls_jawa', 'id');
+    expect(r.via).toBe('direct');
+    expect(r.count).toBe(2);
+    expect(r.items[0]).toEqual({
+      id: 'l1', order: 1, title: 'Pengantar Basa Jawa',
+      content: 'Materi pembuka.', video_url: 'https://youtu.be/satu',
+    });
+    expect(r.items[1].video_url).toBeNull();
+
+    const [url, opts] = fetch.mock.calls[0];
+    expect(url).toContain('class%3D%22cls_jawa%22');
+    expect(url).toContain('sort=order');
+    expect(opts.headers['X-API-Key']).toBe('EK');
+  });
+
+  test('Edvanta menolak: kembalikan status, bukan melempar', async () => {
+    const Api = loadApi();
+    routeFetch([['/lessons', () => fail(403, { message: 'forbidden' })]]);
+    const r = await Api.getClassLessons('cls_jawa', 'id');
+    expect(r.items).toEqual([]);
+    expect(r.source.available).toBe(false);
+    expect(r.source.error).toBe('auth');
+  });
+
+  test('layanan integrasi dipakai lebih dulu bila ada', async () => {
+    const Api = loadApi({ integrationUrl: 'https://int.test' });
+    routeFetch([['int.test', () => ok({ source: { available: true }, count: 1, items: [] })]]);
+    const r = await Api.getClassLessons('cls_jawa', 'id');
+    expect(r.via).toBe('integration');
+    expect(fetch.mock.calls[0][0]).toContain('/courses/cls_jawa/lessons');
+  });
+});
+
+test('peristiwa gagal tapi materi hidup: tetap tampil, ditandai degraded', async () => {
+  const Api = loadApi();
+  routeFetch([
+    ['/cities/3578', () => ok(CITY)],
+    ['/public/learning-path', () => ok(LEARNING_PATH)],
+    ['/public/events', () => Promise.reject(new Error('network'))],
+    ['/classes', () => ok(CLASSES)],
+  ]);
+  const g = await Api.getDestinationGuide('T', '3578', 'id');
+  expect(g.heritage.items).toEqual([]);
+  expect(g.heritage.material_count).toBeGreaterThan(0);
+  expect(g.heritage.source.available).toBe(true);
+  expect(g.heritage.source.degraded).toBe(true);
+  expect(g.heritage.source.message).toMatch(/tidak dapat dihubungi/);
 });

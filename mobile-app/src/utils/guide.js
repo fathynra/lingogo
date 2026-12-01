@@ -139,6 +139,18 @@ export function mapCourse(raw) {
   };
 }
 
+/** Satu pelajaran di dalam kelas Edvanta: judul, isi materi, dan tautan video. */
+export function mapLesson(raw) {
+  const text = (f) => (typeof raw?.[f] === 'string' ? raw[f].trim() : '');
+  return {
+    id: String(raw?.id || ''),
+    order: Number.isFinite(raw?.order) ? raw.order : null,
+    title: text('title') || String(raw?.id || ''),
+    content: text('content') || null,
+    video_url: text('video_url') || text('videoUrl') || null,
+  };
+}
+
 // Judul dan kategori berbobot lebih tinggi dari deskripsi. Kelas tanpa kecocokan tetap
 // ikut dengan matched: false supaya daftar tidak pernah kosong.
 export function rankCourses(courses, dest, limit) {
@@ -168,4 +180,118 @@ export function rankCourses(courses, dest, limit) {
 
   scored.sort((a, b) => b.relevance - a.relevance || String(a.title).localeCompare(String(b.title)));
   return scored.slice(0, limit);
+}
+
+// --- Pencocokan daerah ke materi sejarah -------------------------------------
+//
+// Data TheHistoryOfIndonesia hanya mencakup 16 provinsi, sedangkan LingoGo punya 38.
+// Supaya tiap destinasi tetap punya minimal satu materi, pencarian dilakukan bertingkat:
+// provinsi -> wilayah -> nasional. Tingkat yang terpakai ikut dikembalikan sebagai
+// `scope`, jadi aplikasi bisa jujur menyebut materinya bukan khusus provinsi itu.
+//
+// Kata kunci wilayah di bawah diambil dari isi seed-data mereka, bukan dikarang:
+// "irian" muncul di bab Demokrasi Terpimpin (Trikora), "timor" di bab Orde Baru dan
+// Reformasi, "kutai" di bab Kutai dan Tarumanegara, dan seterusnya.
+export const REGION_KEYS = {
+  Aceh: ['aceh', 'sumatera'],
+  'Sumatera Utara': ['sumatera'],
+  'Sumatera Barat': ['sumatera', 'minangkabau', 'padri'],
+  Riau: ['sumatera', 'melayu'],
+  Jambi: ['sumatera', 'melayu'],
+  'Sumatera Selatan': ['sumatera', 'palembang', 'sriwijaya'],
+  Bengkulu: ['sumatera'],
+  Lampung: ['sumatera'],
+  'Kepulauan Bangka Belitung': ['sumatera'],
+  'Kepulauan Riau': ['sumatera', 'melayu'],
+  'DKI Jakarta': ['jakarta', 'batavia', 'jawa'],
+  'Jawa Barat': ['jawa', 'sunda', 'tarumanegara'],
+  'Jawa Tengah': ['jawa', 'mataram', 'borobudur'],
+  'DI Yogyakarta': ['yogyakarta', 'jawa', 'mataram'],
+  'Jawa Timur': ['jawa', 'majapahit', 'surabaya'],
+  Banten: ['banten', 'jawa'],
+  Bali: ['bali', 'majapahit'],
+  'Nusa Tenggara Barat': ['nusa tenggara'],
+  'Nusa Tenggara Timur': ['timor', 'nusa tenggara'],
+  'Kalimantan Barat': ['kalimantan'],
+  'Kalimantan Tengah': ['kalimantan'],
+  'Kalimantan Selatan': ['kalimantan'],
+  'Kalimantan Timur': ['kalimantan', 'kutai'],
+  'Kalimantan Utara': ['kalimantan'],
+  'Sulawesi Utara': ['sulawesi'],
+  'Sulawesi Tengah': ['sulawesi'],
+  'Sulawesi Selatan': ['sulawesi', 'gowa', 'makassar'],
+  'Sulawesi Tenggara': ['sulawesi'],
+  Gorontalo: ['sulawesi'],
+  'Sulawesi Barat': ['sulawesi'],
+  Maluku: ['maluku', 'banda'],
+  'Maluku Utara': ['maluku', 'ternate', 'tidore'],
+  Papua: ['irian'],
+  'Papua Barat': ['irian'],
+  'Papua Selatan': ['irian'],
+  'Papua Tengah': ['irian'],
+  'Papua Pegunungan': ['irian'],
+  'Papua Barat Daya': ['irian'],
+};
+
+// Jaring terakhir: sejarah yang berlaku untuk seluruh Indonesia. Dipakai bila provinsi
+// dan wilayahnya sama sekali tidak punya kecocokan — saat ini hanya Nusa Tenggara Barat.
+export const NATIONAL_KEYS = ['proklamasi', 'kemerdekaan', 'indonesia'];
+
+export function regionKeys(dest) {
+  return REGION_KEYS[dest?.province] || [];
+}
+
+/** Bab dari /public/learning-path -> bentuk kartu materi. */
+export function mapChapter(raw, eraTitle) {
+  return {
+    id: raw?.id,
+    title: raw?.title,
+    summary: raw?.summary ?? null,
+    video_url: raw?.videoUrl ?? null,
+    era: eraTitle ?? null,
+    topic_tags: Array.isArray(raw?.topicTags) ? raw.topicTags.slice(0, 6) : [],
+    question_count: raw?.questionCount ?? 0,
+  };
+}
+
+/** Ratakan balasan /public/learning-path jadi satu daftar bab. */
+export function flattenLearningPath(data) {
+  const eras = Array.isArray(data) ? data : data?.data || [];
+  const out = [];
+  eras.forEach((era) => {
+    (era?.chapters || []).forEach((c) => out.push(mapChapter(c, era?.title)));
+  });
+  return out;
+}
+
+const chapterText = (c) =>
+  fold([c.title, c.summary, (c.topic_tags || []).join(' ')].join(' '));
+
+/**
+ * Pilih materi untuk satu destinasi, bertingkat.
+ * Mengembalikan { scope, materials }. `scope` bernilai provinsi, wilayah, atau nasional.
+ */
+export function pickMaterials(chapters, dest, eventChapterIds = [], limit = 4) {
+  const list = Array.isArray(chapters) ? chapters : [];
+  if (list.length === 0) return { scope: null, materials: [] };
+
+  // 1. Bab yang memang dirujuk peristiwa di provinsi itu, atau menyebut nama provinsinya.
+  const ids = new Set(eventChapterIds);
+  const province = fold(dest?.province);
+  const byProvince = list.filter(
+    (c) => ids.has(c.id) || (province && chapterText(c).includes(province))
+  );
+  if (byProvince.length) return { scope: 'provinsi', materials: byProvince.slice(0, limit) };
+
+  // 2. Kata kunci wilayah: pulau atau kaitan sejarah yang ada di data mereka.
+  const keys = regionKeys(dest);
+  const byRegion = list.filter((c) => keys.some((k) => chapterText(c).includes(k)));
+  if (byRegion.length) return { scope: 'wilayah', materials: byRegion.slice(0, limit) };
+
+  // 3. Sejarah nasional, selalu ada isinya.
+  const national = list.filter((c) => NATIONAL_KEYS.some((k) => chapterText(c).includes(k)));
+  return {
+    scope: 'nasional',
+    materials: (national.length ? national : list).slice(0, limit),
+  };
 }

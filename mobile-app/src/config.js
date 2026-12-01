@@ -30,3 +30,10 @@ export const TIMEOUT_MS = 15000;
 // Layanan integrasi diberi waktu lebih pendek: kalau lambat, lebih baik cepat
 // pindah ke jalur langsung daripada membuat pengguna menunggu dua kali.
 export const INTEGRATION_TIMEOUT_MS = 6000;
+
+// --- Terjemahan AI (Gemini) ---
+// Model tidak berjalan di perangkat maupun di STB; aplikasi hanya memanggil API-nya.
+// Kosongkan kuncinya untuk mematikan fitur: barnya tidak akan muncul.
+export const GEMINI_API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || '';
+export const GEMINI_MODEL = process.env.EXPO_PUBLIC_GEMINI_MODEL || 'gemini-2.5-flash';
+export const GEMINI_TIMEOUT_MS = 25000;

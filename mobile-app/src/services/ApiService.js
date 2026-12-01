@@ -5,8 +5,8 @@ import {
   API_URL, INTEGRATION_URL, INTEGRATION_TIMEOUT_MS, PARTNERS, TIMEOUT_MS,
 } from '../config';
 import {
-  destinationOf, heritageKeywords, inDestination, mapCourse, mapEvent,
-  rankCourses, sortHeritage, sourceFailed, sourceOk,
+  destinationOf, flattenLearningPath, heritageKeywords, inDestination, mapCourse,
+  mapEvent, mapLesson, pickMaterials, rankCourses, sortHeritage, sourceFailed, sourceOk,
 } from '../utils/guide';
 
 const TOKEN_KEY = 'lingogo_token';
@@ -173,6 +173,16 @@ async function partnerJson(partner, path, params, ui) {
   }
 }
 
+/** Seluruh bab dari /public/learning-path. Sama untuk semua destinasi, jadi di-cache. */
+let learningPathCache = null;
+
+async function historyChapters(ui) {
+  if (learningPathCache) return learningPathCache;
+  const d = await partnerJson(PARTNERS.history, '/public/learning-path', null, ui);
+  learningPathCache = flattenLearningPath(d);
+  return learningPathCache;
+}
+
 async function heritageDirect(dest, ui) {
   const keywords = heritageKeywords(dest);
   const found = new Map();
@@ -196,8 +206,36 @@ async function heritageDirect(dest, ui) {
   }
 
   const items = sortHeritage([...found.values()]).slice(0, 8);
-  const source = items.length === 0 && failure ? failure : sourceOk(PARTNERS.history.source);
-  return { destination: dest, source, keywords, count: items.length, items };
+
+  // Materi: bab beserta video dan ringkasannya. Dipilih bertingkat supaya tiap daerah
+  // tetap dapat minimal satu, walau provinsinya tidak ada di data mereka.
+  let materials = [];
+  let scope = null;
+  try {
+    const chapters = await historyChapters(ui);
+    const linked = items.flatMap((i) => (i.chapters || []).map((c) => c.id));
+    const picked = pickMaterials(chapters, dest, linked);
+    materials = picked.materials;
+    scope = picked.scope;
+  } catch (status) {
+    failure = failure || status;
+  }
+
+  // Tiga keadaan: semuanya gagal, sebagian gagal, atau mulus. Sebagian gagal tetap
+  // menyajikan apa yang ada, ditandai degraded beserta pesannya.
+  let source;
+  if (failure && items.length === 0 && materials.length === 0) {
+    source = failure;
+  } else if (failure) {
+    source = { ...sourceOk(PARTNERS.history.source), degraded: true, error: failure.error, message: failure.message };
+  } else {
+    source = sourceOk(PARTNERS.history.source);
+  }
+  return {
+    destination: dest, source, keywords, scope,
+    count: items.length, items,
+    material_count: materials.length, materials,
+  };
 }
 
 async function coursesDirect(dest, ui) {
@@ -239,6 +277,36 @@ async function guideDirect(token, cityCode, ui) {
     degraded: Boolean(heritage.source.degraded || courses.source.degraded),
     via: 'direct',
   };
+}
+
+/**
+ * Isi satu kelas Edvanta: daftar pelajaran beserta video dan materinya.
+ * Lewat layanan integrasi bila ada, kalau tidak langsung ke Edvanta.
+ */
+export async function getClassLessons(classId, ui = 'id') {
+  if (INTEGRATION_URL) {
+    try {
+      const d = await request(`${INTEGRATION_URL}/courses/${encodeURIComponent(classId)}/lessons?ui=${ui}`,
+        { timeout: INTEGRATION_TIMEOUT_MS });
+      if (d && Array.isArray(d.items)) return { ...d, via: 'integration' };
+    } catch {
+      // lanjut ke jalur langsung
+    }
+  }
+  try {
+    const d = await partnerJson(PARTNERS.edvanta, '/lessons', {
+      filter: `class="${classId}"`, sort: 'order', perPage: 100,
+    }, ui);
+    const rows = Array.isArray(d) ? d : d?.items || d?.data || [];
+    return {
+      source: sourceOk(PARTNERS.edvanta.source),
+      count: rows.length,
+      items: rows.filter(Boolean).map(mapLesson),
+      via: 'direct',
+    };
+  } catch (status) {
+    return { source: status, count: 0, items: [], via: 'direct' };
+  }
 }
 
 /**

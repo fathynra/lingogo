@@ -51,6 +51,26 @@ NOISE = {"keyword": "Surabaya", "count": 1, "data": [
      "description": "Dihadiri pemuda dari Surabaya dan kota lain.", "chapters": []},
 ]}
 
+LEARNING_PATH = {"totalEras": 1, "data": [{
+    "id": 1, "title": "Kerajaan Hindu-Buddha", "chapters": [
+        {"id": 11, "title": "Majapahit", "videoUrl": "https://youtu.be/maja",
+         "summary": "Majapahit berpusat di Trowulan, Jawa Timur.",
+         "topicTags": ["majapahit"], "questionCount": 3},
+        {"id": 12, "title": "Proklamasi Kemerdekaan", "videoUrl": "https://youtu.be/prok",
+         "summary": "Proklamasi kemerdekaan Indonesia.",
+         "topicTags": ["proklamasi"], "questionCount": 2},
+        {"id": 13, "title": "Demokrasi Terpimpin", "videoUrl": "https://youtu.be/irja",
+         "summary": "Trikora dan pembebasan Irian Barat.",
+         "topicTags": ["trikora", "irian"], "questionCount": 2},
+    ]}]}
+
+LESSONS = {"page": 1, "items": [
+    {"id": "l1", "order": 1, "title": "Pengantar Basa Jawa",
+     "content": "Materi pembuka.", "video_url": "https://youtu.be/satu"},
+    {"id": "l2", "order": 2, "title": "Unggah-ungguh",
+     "content": "Tingkat tutur.", "video_url": ""},
+]}
+
 CLASSES = {"page": 1, "perPage": 100, "totalItems": 3, "items": [
     {"id": "cls_jawa", "title": "Dasar Bahasa Jawa untuk Pemula", "category": "Bahasa",
      "description": "Belajar percakapan Basa Jawa.", "mentor": "m1"},
@@ -72,6 +92,10 @@ class FakeUpstream:
     def target(url: str) -> str:
         if "/public/events" in url:
             return "history"
+        if "/public/learning-path" in url:
+            return "learning"
+        if "/lessons" in url:
+            return "lessons"
         return "edvanta" if "/classes" in url else "lingogo"
 
     async def __call__(self, url, *, headers, params=None):
@@ -83,6 +107,10 @@ class FakeUpstream:
             return NOISE if (params or {}).get("keyword") == "Surabaya" else EVENTS
         if target == "edvanta":
             return CLASSES
+        if target == "learning":
+            return LEARNING_PATH
+        if target == "lessons":
+            return LESSONS
         return PHRASEBOOK if "/phrasebook" in url else CITY
 
 
@@ -170,6 +198,7 @@ def test_heritage_filter_kind(client, user, fake):
 
 def test_heritage_saat_mitra_mati(client, user, fake):
     fake.fail["history"] = "timeout"
+    fake.fail["learning"] = "timeout"
     r = client.get("/destinations/3578/heritage?ui=id", headers=user)
     assert r.status_code == 200, "mitra mati tidak boleh menjatuhkan response"
     body = r.json()
@@ -180,6 +209,7 @@ def test_heritage_saat_mitra_mati(client, user, fake):
 
 def test_heritage_pesan_mengikuti_ui(client, user, fake):
     fake.fail["history"] = "unreachable"
+    fake.fail["learning"] = "unreachable"
     body = client.get("/destinations/3578/heritage?ui=en", headers=user).json()
     assert body["source"]["message"] == "The TheHistoryOfIndonesia service is unreachable right now."
 
@@ -251,6 +281,7 @@ def test_guide_menggabungkan_tiga_sumber(client, user):
 
 def test_guide_satu_mitra_mati_bagian_lain_tetap_isi(client, user, fake):
     fake.fail["history"] = "rate_limited"
+    fake.fail["learning"] = "rate_limited"
     body = client.get("/destinations/3578/guide?ui=id", headers=user).json()
     assert body["heritage"]["items"] == []
     assert body["heritage"]["source"]["error"] == "rate_limited"
@@ -261,6 +292,7 @@ def test_guide_satu_mitra_mati_bagian_lain_tetap_isi(client, user, fake):
 
 def test_guide_kedua_mitra_mati(client, user, fake):
     fake.fail["history"] = "timeout"
+    fake.fail["learning"] = "timeout"
     fake.fail["edvanta"] = "timeout"
     r = client.get("/destinations/3578/guide", headers=user)
     assert r.status_code == 200
@@ -281,3 +313,99 @@ def test_panggilan_kedua_memakai_cache(client, user, fake):
     first = len(fake.calls)
     client.get("/destinations/3578/heritage", headers=user)
     assert len(fake.calls) == first, "panggilan kedua dilayani dari cache"
+
+
+# ---------------------------------------------------- materi sejarah per daerah
+def test_materi_ikut_di_heritage(client, user):
+    body = client.get("/destinations/3578/heritage?ui=id", headers=user).json()
+    assert body["scope"] == "provinsi"
+    assert body["material_count"] == 1
+    assert body["materials"][0] == {
+        "id": 11, "title": "Majapahit",
+        "summary": "Majapahit berpusat di Trowulan, Jawa Timur.",
+        "video_url": "https://youtu.be/maja", "era": "Kerajaan Hindu-Buddha",
+        "topic_tags": ["majapahit"], "question_count": 3,
+    }
+
+
+def test_learning_path_hanya_sekali_walau_dua_permintaan(client, user, fake):
+    client.get("/destinations/3578/heritage", headers=user)
+    client.get("/destinations/3578/guide", headers=user)
+    panggilan = [u for u, _ in fake.calls if "/public/learning-path" in u]
+    assert len(panggilan) == 1, "bab sama untuk semua destinasi, cukup diambil sekali"
+
+
+def test_pick_materials_bertingkat():
+    from app.main import flatten_learning_path, pick_materials
+    bab = flatten_learning_path(LEARNING_PATH)
+
+    scope, materi = pick_materials(bab, {"province": "Jawa Timur"}, set())
+    assert scope == "provinsi" and materi[0]["title"] == "Majapahit"
+
+    scope, materi = pick_materials(bab, {"province": "Papua Tengah"}, set())
+    assert scope == "wilayah" and materi[0]["title"] == "Demokrasi Terpimpin"
+
+    scope, materi = pick_materials(bab, {"province": "Nusa Tenggara Barat"}, set())
+    assert scope == "nasional" and materi
+
+
+def test_setiap_provinsi_dapat_minimal_satu_materi():
+    import csv
+    import pathlib
+
+    from app.main import REGION_KEYS, flatten_learning_path, pick_materials
+
+    csv_path = pathlib.Path(__file__).resolve().parents[3] / "database" / "provinces.csv"
+    with csv_path.open(encoding="utf-8") as f:
+        provinsi = [row["name_id"] for row in csv.DictReader(f)]
+
+    assert len(provinsi) == 38
+    assert [p for p in provinsi if p not in REGION_KEYS] == []
+
+    bab = flatten_learning_path(LEARNING_PATH)
+    kosong = [p for p in provinsi if not pick_materials(bab, {"province": p}, set())[1]]
+    assert kosong == []
+
+
+def test_heritage_tetap_jalan_bila_learning_path_mati(client, user, fake):
+    fake.fail["learning"] = "timeout"
+    body = client.get("/destinations/3578/heritage", headers=user).json()
+    assert body["count"] == 2
+    assert body["materials"] == []
+    assert body["source"]["available"] is True
+
+
+# ------------------------------------------------------------- isi kelas Edvanta
+def test_isi_kelas(client, key, fake):
+    body = client.get("/courses/cls_jawa/lessons?ui=id", headers=key).json()
+    assert body["class_id"] == "cls_jawa"
+    assert body["count"] == 2
+    assert body["items"][0] == {
+        "id": "l1", "order": 1, "title": "Pengantar Basa Jawa",
+        "content": "Materi pembuka.", "video_url": "https://youtu.be/satu",
+    }
+    assert body["items"][1]["video_url"] is None
+
+    url, params = next((u, p) for u, p in fake.calls if "/lessons" in u)
+    assert params["filter"] == 'class="cls_jawa"'
+    assert params["sort"] == "order"
+
+
+def test_isi_kelas_saat_edvanta_menolak(client, key, fake):
+    fake.fail["lessons"] = "auth"
+    body = client.get("/courses/cls_jawa/lessons?ui=id", headers=key).json()
+    assert body["items"] == [] and body["count"] == 0
+    assert body["source"]["available"] is False
+    assert body["source"]["error"] == "auth"
+
+
+def test_sebagian_gagal_tetap_menyajikan_materi(client, user, fake):
+    """Pencarian peristiwa mati tapi daftar bab hidup: materi tetap tampil, ditandai."""
+    fake.fail["history"] = "timeout"
+    body = client.get("/destinations/3578/heritage?ui=id", headers=user).json()
+    assert body["items"] == []
+    assert body["material_count"] >= 1
+    assert body["source"]["available"] is True
+    assert body["source"]["degraded"] is True
+    assert body["source"]["error"] == "timeout"
+    assert "tidak merespons" in body["source"]["message"]

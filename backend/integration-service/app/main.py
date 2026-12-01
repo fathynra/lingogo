@@ -253,6 +253,111 @@ def rank_courses(courses: list[dict], dest: dict, limit: int) -> list[dict]:
     return scored[:limit]
 
 
+# ------------------------------------------------- materi sejarah per daerah
+# Data TheHistoryOfIndonesia hanya mencakup 16 provinsi, LingoGo punya 38. Supaya tiap
+# destinasi tetap dapat minimal satu materi, pencarian bertingkat: provinsi -> wilayah ->
+# nasional. Tingkat yang terpakai dikembalikan sebagai `scope` agar aplikasi bisa jujur
+# menyebut materinya bukan khusus provinsi itu.
+#
+# Kata kunci wilayah diambil dari isi seed-data mereka: "irian" ada di bab Demokrasi
+# Terpimpin (Trikora), "timor" di bab Orde Baru dan Reformasi, "kutai" di bab Kutai dan
+# Tarumanegara, dan seterusnya.
+REGION_KEYS = {
+    "Aceh": ["aceh", "sumatera"],
+    "Sumatera Utara": ["sumatera"],
+    "Sumatera Barat": ["sumatera", "minangkabau", "padri"],
+    "Riau": ["sumatera", "melayu"],
+    "Jambi": ["sumatera", "melayu"],
+    "Sumatera Selatan": ["sumatera", "palembang", "sriwijaya"],
+    "Bengkulu": ["sumatera"],
+    "Lampung": ["sumatera"],
+    "Kepulauan Bangka Belitung": ["sumatera"],
+    "Kepulauan Riau": ["sumatera", "melayu"],
+    "DKI Jakarta": ["jakarta", "batavia", "jawa"],
+    "Jawa Barat": ["jawa", "sunda", "tarumanegara"],
+    "Jawa Tengah": ["jawa", "mataram", "borobudur"],
+    "DI Yogyakarta": ["yogyakarta", "jawa", "mataram"],
+    "Jawa Timur": ["jawa", "majapahit", "surabaya"],
+    "Banten": ["banten", "jawa"],
+    "Bali": ["bali", "majapahit"],
+    "Nusa Tenggara Barat": ["nusa tenggara"],
+    "Nusa Tenggara Timur": ["timor", "nusa tenggara"],
+    "Kalimantan Barat": ["kalimantan"],
+    "Kalimantan Tengah": ["kalimantan"],
+    "Kalimantan Selatan": ["kalimantan"],
+    "Kalimantan Timur": ["kalimantan", "kutai"],
+    "Kalimantan Utara": ["kalimantan"],
+    "Sulawesi Utara": ["sulawesi"],
+    "Sulawesi Tengah": ["sulawesi"],
+    "Sulawesi Selatan": ["sulawesi", "gowa", "makassar"],
+    "Sulawesi Tenggara": ["sulawesi"],
+    "Gorontalo": ["sulawesi"],
+    "Sulawesi Barat": ["sulawesi"],
+    "Maluku": ["maluku", "banda"],
+    "Maluku Utara": ["maluku", "ternate", "tidore"],
+    "Papua": ["irian"],
+    "Papua Barat": ["irian"],
+    "Papua Selatan": ["irian"],
+    "Papua Tengah": ["irian"],
+    "Papua Pegunungan": ["irian"],
+    "Papua Barat Daya": ["irian"],
+}
+
+NATIONAL_KEYS = ("proklamasi", "kemerdekaan", "indonesia")
+
+
+def map_chapter(raw: dict, era_title: str | None) -> dict:
+    tags = raw.get("topicTags")
+    return {
+        "id": raw.get("id"),
+        "title": raw.get("title"),
+        "summary": raw.get("summary"),
+        "video_url": raw.get("videoUrl"),
+        "era": era_title,
+        "topic_tags": list(tags)[:6] if isinstance(tags, list) else [],
+        "question_count": raw.get("questionCount") or 0,
+    }
+
+
+def flatten_learning_path(data) -> list[dict]:
+    eras = data.get("data") if isinstance(data, dict) else data
+    out = []
+    for era in eras or []:
+        if not isinstance(era, dict):
+            continue
+        for ch in era.get("chapters") or []:
+            if isinstance(ch, dict):
+                out.append(map_chapter(ch, era.get("title")))
+    return out
+
+
+def _chapter_text(c: dict) -> str:
+    return fold(" ".join([c.get("title") or "", c.get("summary") or "",
+                          " ".join(c.get("topic_tags") or [])]))
+
+
+def pick_materials(chapters: list[dict], dest: dict,
+                   event_chapter_ids: set | None = None, limit: int = 4):
+    """(scope, materials). scope: provinsi | wilayah | nasional, atau None bila kosong."""
+    if not chapters:
+        return None, []
+    ids = event_chapter_ids or set()
+
+    province = fold(dest.get("province"))
+    by_province = [c for c in chapters
+                   if c.get("id") in ids or (province and province in _chapter_text(c))]
+    if by_province:
+        return "provinsi", by_province[:limit]
+
+    keys = REGION_KEYS.get(dest.get("province"), [])
+    by_region = [c for c in chapters if any(k in _chapter_text(c) for k in keys)]
+    if by_region:
+        return "wilayah", by_region[:limit]
+
+    national = [c for c in chapters if any(k in _chapter_text(c) for k in NATIONAL_KEYS)]
+    return "nasional", (national or chapters)[:limit]
+
+
 # -------------------------------------------------------------------- schemas
 
 class LanguageRef(BaseModel):
@@ -304,12 +409,28 @@ class HeritageItem(BaseModel):
     chapters: list[ChapterRef] = []
 
 
+class Material(BaseModel):
+    """Bab dari /public/learning-path: ringkasan dan video yang bisa dibuka pengguna."""
+    id: int
+    title: str
+    summary: str | None = None
+    video_url: str | None = None
+    era: str | None = None
+    topic_tags: list[str] = []
+    question_count: int = 0
+
+
 class Heritage(BaseModel):
     destination: Destination
     source: SourceStatus
     keywords: list[str] = Field(description="Kata kunci yang dikirim ke /public/events")
+    scope: Literal["provinsi", "wilayah", "nasional"] | None = Field(
+        default=None,
+        description="Tingkat kecocokan materi: provinsi, wilayah, atau nasional")
     count: int
     items: list[HeritageItem]
+    material_count: int = 0
+    materials: list[Material] = []
 
 
 class Course(BaseModel):
@@ -329,6 +450,21 @@ class Courses(BaseModel):
     count: int
     matched_count: int
     items: list[Course]
+
+
+class Lesson(BaseModel):
+    id: str
+    order: int | None = None
+    title: str
+    content: str | None = None
+    video_url: str | None = None
+
+
+class ClassLessons(BaseModel):
+    class_id: str
+    source: SourceStatus
+    count: int
+    items: list[Lesson]
 
 
 class PhraseTeaser(BaseModel):
@@ -447,6 +583,17 @@ async def history_events(keyword: str, *, kind: str | None = None, limit: int = 
     return items, cached, stale
 
 
+async def history_learning_path(ui: str = "id"):
+    """Seluruh bab beserta video dan ringkasannya. Sama untuk semua destinasi,
+    jadi dilayani dari cache."""
+    if not HISTORY_API_KEY:
+        raise UpstreamError("not_configured", "HISTORY_API_KEY kosong")
+    data, cached, stale = await cached_fetch(
+        "history:learning-path", f"{HISTORY_API_URL}/public/learning-path",
+        headers={"X-API-Key": HISTORY_API_KEY, "Accept": "application/json"})
+    return flatten_learning_path(data), cached, stale
+
+
 # Edvanta — GET /classes. Backend mereka PocketBase: daftar dibungkus {"items": [...]}.
 # Bentuk lain tetap diterima supaya perubahan kecil di sisi mereka tidak mematikan fitur.
 
@@ -474,6 +621,34 @@ async def edvanta_classes(*, per_page: int = 50):
                     "description": text("description") or None,
                     "mentor_id": text("mentor") or None})
     return out, cached, stale
+
+
+def map_lesson(raw: dict) -> dict:
+    def text(f):
+        v = raw.get(f)
+        return v.strip() if isinstance(v, str) else ""
+    return {
+        "id": str(raw.get("id") or ""),
+        "order": raw.get("order") if isinstance(raw.get("order"), int) else None,
+        "title": text("title") or str(raw.get("id") or ""),
+        "content": text("content") or None,
+        "video_url": text("video_url") or text("videoUrl") or None,
+    }
+
+
+async def edvanta_lessons(class_id: str):
+    """Isi satu kelas: pelajaran, materi teks, dan tautan videonya."""
+    if not EDVANTA_API_KEY:
+        raise UpstreamError("not_configured", "EDVANTA_API_KEY kosong")
+    params = {"filter": f'class="{class_id}"', "sort": "order", "perPage": 100}
+    data, cached, stale = await cached_fetch(
+        f"edvanta:lessons:{class_id}", f"{EDVANTA_API_URL}/lessons",
+        headers={"X-API-Key": EDVANTA_API_KEY, "Accept": "application/json"}, params=params)
+
+    rows = (data.get("items") or data.get("data") or []) if isinstance(data, dict) else data
+    if not isinstance(rows, list):
+        raise UpstreamError("bad_payload", "daftar pelajaran tidak ditemukan di balasan")
+    return [map_lesson(r) for r in rows if isinstance(r, dict)], cached, stale
 
 
 # ---------------------------------------------------------------------- fitur
@@ -507,14 +682,39 @@ async def build_heritage(shown: dict, keyed: dict, ui: str, kind: str | None, li
         if len(found) >= limit:
             break
 
-    status = failed_status("thehistoryofid", HISTORY_NAME, error.code, ui, error.detail) \
-        if not found and error is not None \
-        else ok_status("thehistoryofid", cached=cached_any, stale_age=stale_age)
-
     items = sorted(found.values(),
                    key=lambda i: (i.get("year") is None, i.get("year") or 0, i.get("name") or ""))
-    return {"destination": shown, "source": status, "keywords": keywords,
-            "count": len(items[:limit]), "items": items[:limit]}
+    items = items[:limit]
+
+    # Materi: bab beserta video dan ringkasan. Dipilih bertingkat supaya tiap daerah
+    # tetap dapat minimal satu, walau provinsinya tidak ada di data mereka.
+    scope, materials = None, []
+    try:
+        chapters, cached, stale = await history_learning_path(ui)
+        cached_any = cached_any or cached
+        if stale is not None:
+            stale_age = stale if stale_age is None else max(stale_age, stale)
+        linked = {c.get("id") for i in items for c in (i.get("chapters") or [])}
+        scope, materials = pick_materials(chapters, keyed, linked)
+    except UpstreamError as e:
+        error = error or e
+
+    # Tiga keadaan: semuanya gagal, sebagian gagal, atau mulus. Sebagian gagal tetap
+    # mengembalikan apa yang ada, tapi ditandai degraded beserta pesannya — misalnya
+    # pencarian peristiwa mati sementara daftar bab masih terambil.
+    if error is not None and not items and not materials:
+        status = failed_status("thehistoryofid", HISTORY_NAME, error.code, ui, error.detail)
+    elif error is not None:
+        status = ok_status("thehistoryofid", cached=cached_any, stale_age=stale_age)
+        status.update(degraded=True, error=error.code, detail=error.detail,
+                      message=failed_status("thehistoryofid", HISTORY_NAME,
+                                            error.code, ui)["message"])
+    else:
+        status = ok_status("thehistoryofid", cached=cached_any, stale_age=stale_age)
+
+    return {"destination": shown, "source": status, "keywords": keywords, "scope": scope,
+            "count": len(items), "items": items,
+            "material_count": len(materials), "materials": materials}
 
 
 async def build_courses(shown: dict, keyed: dict, ui: str, limit: int, matched_only: bool) -> dict:
@@ -548,7 +748,7 @@ app = FastAPI(
     openapi_tags=[
         {"name": "system", "description": "Kesehatan service & status mitra"},
         {"name": "heritage", "description": "Sejarah destinasi — TheHistoryOfIndonesia"},
-        {"name": "courses", "description": "Rekomendasi kelas — Edvanta"},
+        {"name": "courses", "description": "Rekomendasi kelas dan isinya — Edvanta"},
         {"name": "guide", "description": "Gabungan LingoGo + dua kelompok lain"},
     ],
 )
@@ -616,6 +816,27 @@ async def destination_courses(
 ):
     shown, keyed = await resolve_destination(city_code, ui)
     return await build_courses(shown, keyed, ui, limit, matched_only)
+
+
+@app.get("/courses/{class_id}/lessons", response_model=ClassLessons, tags=["courses"],
+         summary="Isi satu kelas Edvanta",
+         description="Sumber: `GET /lessons` Edvanta. Daftar pelajaran beserta materi teks "
+                     "dan tautan videonya, diurutkan sesuai urutan kelas. Kalau Edvanta "
+                     "menolak atau mati, status tetap 200 dengan daftar kosong.")
+async def course_lessons(
+    class_id: str = Path(description="ID kelas Edvanta", min_length=1, max_length=64),
+    ui: Ui = "id",
+    _: Principal = Depends(get_principal),
+):
+    try:
+        items, cached, stale = await edvanta_lessons(class_id)
+    except UpstreamError as e:
+        return {"class_id": class_id,
+                "source": failed_status("edvanta", EDVANTA_NAME, e.code, ui, e.detail),
+                "count": 0, "items": []}
+    return {"class_id": class_id,
+            "source": ok_status("edvanta", cached=cached, stale_age=stale),
+            "count": len(items), "items": items}
 
 
 @app.get("/destinations/{city_code}/guide", response_model=DestinationGuide, tags=["guide"],

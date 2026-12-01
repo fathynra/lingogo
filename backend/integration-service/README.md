@@ -15,18 +15,35 @@ Dijalankan **di luar STB** (laptop/VPS) sesuai aturan tugas, dan memanggil
 Satu endpoint per kelompok, tidak tumpang tindih: History memasok tempat dan tokoh masa
 lalu di destinasi, Edvanta memasok kelas untuk belajar setelahnya.
 
-| | TheHistoryOfIndonesia | Edvanta |
-|---|---|---|
-| Base URL | `https://thehistoryofid.stei.site/api` | `https://edvanta.stei.site/api` |
-| Endpoint dipakai | `GET /public/events` | `GET /classes` |
-| Parameter | `keyword`, `kind`, `limit` (1–50) | `page`, `perPage` (≤100), `sort` |
-| Auth | `X-API-Key` | `X-API-Key` |
-| Bentuk balasan | `{ keyword, count, data[] }` | `{ items[] }` (PocketBase) |
-| Dipakai di | `GET /destinations/{code}/heritage` | `GET /destinations/{code}/courses` |
-| Batas mereka | Nginx 10 req/detik per IP, burst 20 | belum didokumentasikan |
-| Pemanggilan kita | maks. 2 per permintaan, lalu cache 10 menit | maks. 1 per permintaan, lalu cache 10 menit |
-| Dokumentasi | `https://thehistoryofid.stei.site/api/docs` | `README.pdf` repo Edvanta |
-| Kontak | kelompok TheHistoryOfIndonesia (anggota Backend) | Johanes Sebastian Siddhadeza / Claudia Melati Krid |
+**TheHistoryOfIndonesia**
+
+| | |
+|---|---|
+| Base URL | `https://thehistoryofid.stei.site/api` |
+| Endpoint dipakai | `GET /public/events` |
+| Parameter | `keyword`, `kind`, `limit` (1-50) |
+| Auth | `X-API-Key` |
+| Bentuk balasan | `{ keyword, count, data[] }` |
+| Dipakai di | `GET /destinations/{code}/heritage` |
+| Batas mereka | Nginx 10 req/detik per IP, burst 20 |
+| Pemanggilan kita | maks. 2 per permintaan, lalu cache 10 menit |
+| Dokumentasi | `https://thehistoryofid.stei.site/api/docs` |
+| Kontak | kelompok TheHistoryOfIndonesia, anggota Backend |
+
+**Edvanta**
+
+| | |
+|---|---|
+| Base URL | `https://edvanta.stei.site/api` |
+| Endpoint dipakai | `GET /classes` |
+| Parameter | `page`, `perPage` (maks. 100), `sort` |
+| Auth | `X-API-Key` |
+| Bentuk balasan | `{ items[] }`, bergaya PocketBase |
+| Dipakai di | `GET /destinations/{code}/courses` |
+| Batas mereka | belum didokumentasikan |
+| Pemanggilan kita | maks. 1 per permintaan, lalu cache 10 menit |
+| Dokumentasi | `README.pdf` pada repo Edvanta |
+| Kontak | Johanes Sebastian Siddhadeza, Claudia Melati Krid |
 
 Yang kita sediakan untuk mereka: API publik LingoGo (`/provinces`, `/cities`,
 `/cities/{code}/phrasebook`, `/languages`, `/categories`, `/phrases`,
@@ -34,6 +51,22 @@ Yang kita sediakan untuk mereka: API publik LingoGo (`/provinces`, `/cities`,
 Dokumentasi: `https://lingogo.stei.site/api/docs`.
 
 ### Cara data mereka dipakai
+
+**Materi tiap daerah.** Data TheHistoryOfIndonesia hanya mencakup 16 provinsi, sedangkan
+LingoGo punya 38. Supaya tiap destinasi tetap punya bahan belajar, pemilihan materi dari
+`/public/learning-path` dilakukan bertingkat, dan tingkat yang terpakai dikembalikan
+sebagai `scope`:
+
+| `scope` | Dasar pemilihan | Cakupan |
+|---|---|---|
+| `provinsi` | Bab yang dirujuk peristiwa setempat, atau menyebut nama provinsinya | 14 provinsi |
+| `wilayah` | Kata kunci pulau atau kaitan sejarah, mis. `irian` untuk Papua | 23 provinsi |
+| `nasional` | Bab bertema proklamasi dan kemerdekaan | 1 provinsi, Nusa Tenggara Barat |
+
+Kata kunci wilayahnya diambil dari isi seed-data mereka, bukan dikarang: `irian` muncul
+di bab Demokrasi Terpimpin lewat Trikora, `timor` di bab Orde Baru dan Reformasi, `kutai`
+di bab Kutai dan Tarumanegara. Aplikasi menampilkan keterangan berbeda untuk tiap
+`scope`, jadi pengguna tahu kapan materinya bukan khusus daerah itu.
 
 **Heritage.** Kode kota diubah dulu jadi nama kota dan nama provinsi lewat layanan
 sendiri, karena kolom `region` di data mereka berisi nama provinsi dengan ejaan sama
@@ -50,13 +83,13 @@ diminta `matched_only=true`.
 
 ### Ketahanan gangguan
 
-| | |
-|---|---|
-| Timeout tiap panggilan | `UPSTREAM_TIMEOUT`, default 6 detik, tanpa retry |
-| Cache segar | `CACHE_TTL`, default 10 menit |
-| Cache basi, dipakai hanya saat upstream gagal | `CACHE_STALE_TTL`, default 24 jam |
-| Saat mitra mati | HTTP tetap 200; bagian itu kosong, `source.available` false, `source.message` berisi pesan siap tampil sesuai `ui` |
-| Isolasi | tiap bagian punya `source` sendiri, dan frasa milik sendiri selalu tampil |
+- Timeout tiap panggilan keluar: `UPSTREAM_TIMEOUT`, bawaan 6 detik, tanpa retry.
+- Cache segar: `CACHE_TTL`, bawaan 10 menit.
+- Cache basi, dipakai hanya saat upstream gagal: `CACHE_STALE_TTL`, bawaan 24 jam.
+- Saat mitra mati, HTTP tetap 200. Bagian itu kosong, `source.available` bernilai
+  false, dan `source.message` berisi pesan siap tampil sesuai `ui`.
+- Tiap bagian membawa `source` sendiri, jadi satu mitra mati tidak mengosongkan
+  bagian yang lain.
 
 ## 2. Endpoint
 
@@ -65,13 +98,17 @@ Base URL lokal `http://localhost:8090`, Swagger UI di `/docs`.
 Auth masuk sama dengan LingoGo: `X-API-Key: <kunci kelompok>` atau
 `Authorization: Bearer <JWT dari POST /auth/login>`. Hanya `/health` yang terbuka.
 
-| Method | Path | Keterangan |
+| Path | Sumber | Keterangan |
 |---|---|---|
-| GET | `/health` | Status service + apakah tiap kunci sudah terisi |
-| GET | `/partners` | Status hidup/mati kedua mitra. Untuk bukti integrasi dan banner di aplikasi |
-| GET | `/destinations/{city_code}/heritage` | Query: `ui`, `kind=event\|figure`, `limit` (1–50) |
-| GET | `/destinations/{city_code}/courses` | Query: `ui`, `limit` (1–50), `matched_only` |
-| GET | `/destinations/{city_code}/guide` | Query: `ui`, `pron`, `phrases` (0–20), `heritage_limit`, `courses_limit` |
+| `GET /health` | – | Status service dan kesiapan tiap kunci |
+| `GET /partners` | kedua mitra | Status hidup/mati tiap mitra |
+| `GET /destinations/{code}/heritage` | History | Peristiwa dan tokoh di destinasi |
+| `GET /destinations/{code}/courses` | Edvanta | Kelas yang relevan |
+| `GET /destinations/{code}/guide` | ketiganya | Gabungan frasa, sejarah, kelas |
+
+Parameter: `heritage` menerima `ui`, `kind` (`event` atau `figure`), dan `limit` 1-50.
+`courses` menerima `ui`, `limit` 1-50, dan `matched_only`. `guide` menerima `ui`,
+`pron`, `phrases` 0-20, `heritage_limit`, dan `courses_limit`.
 
 `city_code` adalah kode kota LingoGo (`3578` Surabaya, `3471` Yogyakarta, `5171`
 Denpasar). Kota yang tidak ada menghasilkan 404 dengan pesan sama seperti layanan utama.

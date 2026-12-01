@@ -11,6 +11,8 @@ const modules = {
   SearchCityScreen: () => require('../src/screens/SearchCityScreen'),
   PhrasebookScreen: () => require('../src/screens/PhrasebookScreen'),
   LearnScreen: () => require('../src/screens/LearnScreen'),
+  ClassScreen: () => require('../src/screens/ClassScreen'),
+  TranslateBar: () => require('../src/components/TranslateBar'),
   SettingsScreen: () => require('../src/screens/SettingsScreen'),
 };
 
