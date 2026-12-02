@@ -288,7 +288,7 @@ Edvanta memasok kelas untuk belajar setelahnya.
 | | TheHistoryOfIndonesia | Edvanta |
 |---|---|---|
 | Base URL | `https://kiwi.stei.site/api` | `https://edvanta.stei.site/api` |
-| Endpoint | `GET /public/events`, `GET /public/learning-path` | `GET /classes`, `GET /lessons` |
+| Endpoint | `GET /public/events`, `GET /public/learning-path` | `GET /classes`, `GET /lessons`, `GET /quizzes` |
 | Parameter | `keyword`, `kind`, `limit` (1–50) | `page`, `perPage` (≤100), `sort` |
 | Autentikasi | `X-API-Key` | `X-API-Key` |
 | Bentuk balasan | `{ keyword, count, data[] }` | `{ items[] }` |
@@ -463,9 +463,9 @@ kondisi tiap service dapat diperiksa dari luar tanpa akses SSH.
 |---|---|---|
 | phrase-service | 48 | pytest |
 | user-service | 6 | pytest |
-| integration-service | 28 | pytest |
-| Aplikasi mobile | 77 | Jest |
-| **Total** | **159** | |
+| integration-service | 30 | pytest |
+| Aplikasi mobile | 82 | Jest |
+| **Total** | **166** | |
 
 Seluruh pengujian berjalan tanpa jaringan: pemanggilan ke kelompok lain dipalsukan,
 sehingga perilaku saat mitra mati dapat diuji secara pasti, bukan secara kebetulan.

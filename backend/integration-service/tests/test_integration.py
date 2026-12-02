@@ -1,5 +1,6 @@
 """Tes integration-service. Tidak butuh internet: fetch_json dipalsukan, sehingga cache,
 klasifikasi error, dan logika relevansi tetap diuji apa adanya."""
+import json
 import time
 
 import jwt
@@ -81,6 +82,15 @@ CLASSES = {"page": 1, "perPage": 100, "totalItems": 3, "items": [
 ]}
 
 
+QUIZZES = {"items": [
+    {"id": "q1", "lesson": "l2", "title": "Kuis Salam", "passing_score": 80,
+     "questions": [
+         {"question": "Arti sugeng enjing?", "options": ["Pagi", "Malam", ""], "answer": 0},
+         {"question": "   ", "options": ["a"]},
+     ]},
+]}
+
+
 class FakeUpstream:
     """Pengganti main.fetch_json yang bisa diatur gagal per mitra."""
 
@@ -94,6 +104,8 @@ class FakeUpstream:
             return "history"
         if "/public/learning-path" in url:
             return "learning"
+        if "/quizzes" in url:
+            return "quizzes"
         if "/lessons" in url:
             return "lessons"
         return "edvanta" if "/classes" in url else "lingogo"
@@ -111,6 +123,8 @@ class FakeUpstream:
             return LEARNING_PATH
         if target == "lessons":
             return LESSONS
+        if target == "quizzes":
+            return QUIZZES
         return PHRASEBOOK if "/phrasebook" in url else CITY
 
 
@@ -382,13 +396,35 @@ def test_isi_kelas(client, key, fake):
     assert body["count"] == 2
     assert body["items"][0] == {
         "id": "l1", "order": 1, "title": "Pengantar Basa Jawa",
-        "content": "Materi pembuka.", "video_url": "https://youtu.be/satu",
+        "content": "Materi pembuka.", "video_url": "https://youtu.be/satu", "quiz": None,
     }
     assert body["items"][1]["video_url"] is None
 
     url, params = next((u, p) for u, p in fake.calls if "/lessons" in u)
     assert params["filter"] == 'class="cls_jawa"'
     assert params["sort"] == "order"
+
+
+def test_kuis_menempel_ke_pelajarannya_tanpa_kunci_jawaban(client, key, fake):
+    body = client.get("/courses/cls_jawa/lessons?ui=id", headers=key).json()
+    assert body["items"][0]["quiz"] is None
+    kuis = body["items"][1]["quiz"]
+    assert kuis["title"] == "Kuis Salam"
+    assert kuis["passing_score"] == 80
+    assert kuis["question_count"] == 1          # soal kosong disaring
+    assert kuis["questions"][0]["options"] == ["Pagi", "Malam"]
+    assert "answer" not in json.dumps(body)     # kunci jawaban tidak diteruskan
+
+    url, params = next((u, p) for u, p in fake.calls if "/quizzes" in u)
+    assert params["filter"] == 'lesson.class="cls_jawa"'
+
+
+def test_kuis_tidak_terbaca_pelajaran_tetap_tampil(client, key, fake):
+    fake.fail["quizzes"] = "auth"
+    body = client.get("/courses/cls_jawa/lessons?ui=id", headers=key).json()
+    assert body["count"] == 2
+    assert all(l["quiz"] is None for l in body["items"])
+    assert body["source"]["available"] is True
 
 
 def test_isi_kelas_saat_edvanta_menolak(client, key, fake):

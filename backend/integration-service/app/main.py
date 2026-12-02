@@ -459,12 +459,28 @@ class Courses(BaseModel):
     items: list[Course]
 
 
+class QuizQuestion(BaseModel):
+    question: str
+    options: list[str] = []
+
+
+class Quiz(BaseModel):
+    id: str
+    lesson_id: str
+    title: str | None = None
+    passing_score: int | None = Field(None, description="Nilai minimum lulus menurut Edvanta")
+    question_count: int
+    questions: list[QuizQuestion] = Field(
+        default=[], description="Soal dan pilihannya, tanpa kunci jawaban")
+
+
 class Lesson(BaseModel):
     id: str
     order: int | None = None
     title: str
     content: str | None = None
     video_url: str | None = None
+    quiz: Quiz | None = Field(None, description="Kuis pelajaran ini bila ada")
 
 
 class ClassLessons(BaseModel):
@@ -640,7 +656,40 @@ def map_lesson(raw: dict) -> dict:
         "title": text("title") or str(raw.get("id") or ""),
         "content": text("content") or None,
         "video_url": text("video_url") or text("videoUrl") or None,
+        "quiz": None,
     }
+
+
+def map_quiz(raw: dict) -> dict:
+    """Kuis Edvanta, hanya untuk dibaca. Kunci jawaban sengaja tidak diteruskan."""
+    rows = raw.get("questions") if isinstance(raw.get("questions"), list) else []
+    questions = []
+    for q in rows:
+        if not isinstance(q, dict):
+            continue
+        text = q.get("question")
+        if not isinstance(text, str) or not text.strip():
+            continue
+        options = [str(o).strip() for o in (q.get("options") or []) if str(o).strip()]
+        questions.append({"question": text.strip(), "options": options})
+    score = raw.get("passing_score")
+    title = raw.get("title")
+    return {
+        "id": str(raw.get("id") or ""),
+        "lesson_id": str(raw.get("lesson") or raw.get("lesson_id") or ""),
+        "title": title.strip() if isinstance(title, str) and title.strip() else None,
+        "passing_score": score if isinstance(score, int) else None,
+        "question_count": len(questions),
+        "questions": questions,
+    }
+
+
+def attach_quizzes(lessons: list[dict], quizzes: list[dict]) -> list[dict]:
+    by_lesson: dict[str, dict] = {}
+    for q in quizzes:
+        if q.get("lesson_id") and q["lesson_id"] not in by_lesson:
+            by_lesson[q["lesson_id"]] = q
+    return [{**l, "quiz": by_lesson.get(l["id"])} for l in lessons]
 
 
 async def edvanta_lessons(class_id: str):
@@ -656,6 +705,24 @@ async def edvanta_lessons(class_id: str):
     if not isinstance(rows, list):
         raise UpstreamError("bad_payload", "daftar pelajaran tidak ditemukan di balasan")
     return [map_lesson(r) for r in rows if isinstance(r, dict)], cached, stale
+
+
+async def edvanta_quizzes(class_id: str) -> list[dict]:
+    """Kuis seluruh pelajaran satu kelas. Gagal = daftar kosong, bukan galat: pelajaran
+    tetap harus tampil walau koleksi kuis tidak terbaca oleh API key kita."""
+    if not EDVANTA_API_KEY:
+        return []
+    params = {"filter": f'lesson.class="{class_id}"', "perPage": 100}
+    try:
+        data, _, _ = await cached_fetch(
+            f"edvanta:quizzes:{class_id}", f"{EDVANTA_API_URL}/quizzes",
+            headers={"X-API-Key": EDVANTA_API_KEY, "Accept": "application/json"}, params=params)
+    except UpstreamError:
+        return []
+    rows = (data.get("items") or data.get("data") or []) if isinstance(data, dict) else data
+    if not isinstance(rows, list):
+        return []
+    return [map_quiz(r) for r in rows if isinstance(r, dict)]
 
 
 # ---------------------------------------------------------------------- fitur
@@ -827,9 +894,12 @@ async def destination_courses(
 
 @app.get("/courses/{class_id}/lessons", response_model=ClassLessons, tags=["courses"],
          summary="Isi satu kelas Edvanta",
-         description="Sumber: `GET /lessons` Edvanta. Daftar pelajaran beserta materi teks "
-                     "dan tautan videonya, diurutkan sesuai urutan kelas. Kalau Edvanta "
-                     "menolak atau mati, status tetap 200 dengan daftar kosong.")
+         description="Sumber: `GET /lessons` dan `GET /quizzes` Edvanta. Daftar pelajaran "
+                     "beserta materi teks, tautan video, dan kuisnya, diurutkan sesuai "
+                     "urutan kelas. Soal kuis diteruskan tanpa kunci jawaban. Kalau "
+                     "koleksi kuis tidak terbaca, pelajaran tetap tampil dengan "
+                     "`quiz: null`. Kalau Edvanta menolak atau mati, status tetap 200 "
+                     "dengan daftar kosong.")
 async def course_lessons(
     class_id: str = Path(description="ID kelas Edvanta", min_length=1, max_length=64),
     ui: Ui = "id",
@@ -841,6 +911,7 @@ async def course_lessons(
         return {"class_id": class_id,
                 "source": failed_status("edvanta", EDVANTA_NAME, e.code, ui, e.detail),
                 "count": 0, "items": []}
+    items = attach_quizzes(items, await edvanta_quizzes(class_id))
     return {"class_id": class_id,
             "source": ok_status("edvanta", cached=cached, stale_age=stale),
             "count": len(items), "items": items}
