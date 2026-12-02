@@ -817,7 +817,7 @@ async def destination_heritage(
 async def destination_courses(
     city_code: str = CityCode,
     ui: Ui = "id",
-    limit: int = Query(10, ge=1, le=50),
+    limit: int = Query(100, ge=1, le=100, description="Bawaan menampilkan seluruh katalog"),
     matched_only: bool = Query(False, description="Hanya kelas yang cocok dengan tema destinasi"),
     _: Principal = Depends(get_principal),
 ):

@@ -464,8 +464,8 @@ kondisi tiap service dapat diperiksa dari luar tanpa akses SSH.
 | phrase-service | 48 | pytest |
 | user-service | 6 | pytest |
 | integration-service | 28 | pytest |
-| Aplikasi mobile | 76 | Jest |
-| **Total** | **158** | |
+| Aplikasi mobile | 77 | Jest |
+| **Total** | **159** | |
 
 Seluruh pengujian berjalan tanpa jaringan: pemanggilan ke kelompok lain dipalsukan,
 sehingga perilaku saat mitra mati dapat diuji secara pasti, bukan secara kebetulan.
