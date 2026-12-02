@@ -131,9 +131,22 @@ def test_kunci_server_ditolak_bukan_401(client, user, gemini):
     assert client.post(URL, json=BODY, headers=user).status_code == 502
 
 
-def test_timeout(client, user, gemini):
+def test_model_menggantung_jatuh_ke_cadangan(client, user, gemini):
+    """Satu model yang tidak menjawab tidak boleh menghabisi permintaan."""
+    gemini.per_model = {
+        "gemini-3.8-flash": httpx.TimeoutException("kelamaan"),
+        "gemini-3.5-flash": FakeResponse(raw=json.dumps(ANSWER)),
+    }
+    r = client.post(URL, json=BODY, headers=user)
+    assert r.status_code == 200
+    assert r.json()["generated_by"] == "gemini-3.5-flash"
+
+
+def test_semua_model_menggantung(client, user, gemini):
     gemini.result = httpx.TimeoutException("kelamaan")
-    assert client.post(URL, json=BODY, headers=user).status_code == 504
+    r = client.post(URL, params={"ui": "id"}, json=BODY, headers=user)
+    assert r.status_code == 504 and "terlalu lama" in r.json()["detail"]
+    assert len(gemini.urls) == len(config.gemini_models())
 
 
 def test_jaringan_server_putus(client, user, gemini):

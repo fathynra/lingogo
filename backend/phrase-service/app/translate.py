@@ -146,7 +146,11 @@ async def translate(sentence: str, language, ui: str = "id") -> dict:
                                         headers=headers,
                                         timeout=min(config.GEMINI_TIMEOUT, max(remaining, 1.0)))
             except httpx.TimeoutException:
-                raise _fail("timeout", ui, 504)
+                # Model yang menggantung tidak boleh menghabisi permintaan: selama
+                # anggaran total masih ada, model berikutnya masih layak dicoba.
+                print(f"[translate] {model} tidak menjawab dalam batas waktu", flush=True)
+                last = "timeout"
+                continue
             except httpx.HTTPError:
                 raise _fail("upstream", ui)
 
@@ -167,7 +171,7 @@ async def translate(sentence: str, language, ui: str = "id") -> dict:
                 await asyncio.sleep(_BACKOFF_SECONDS)
 
     if model_used is None:
-        status = {"busy": 503, "quota": 429}.get(last, _UPSTREAM_FAILURE)
+        status = {"busy": 503, "quota": 429, "timeout": 504}.get(last, _UPSTREAM_FAILURE)
         raise _fail(last, ui, status)
 
     try:

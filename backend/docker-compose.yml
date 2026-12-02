@@ -25,7 +25,8 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}      # kosong = endpoint translate mati, sisanya jalan
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
       GEMINI_FALLBACK_MODELS: ${GEMINI_FALLBACK_MODELS:-gemini-3.5-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-flash-latest}
-      GEMINI_TIMEOUT: ${GEMINI_TIMEOUT:-15}
+      GEMINI_TIMEOUT: ${GEMINI_TIMEOUT:-12}
+      GEMINI_TOTAL_TIMEOUT: ${GEMINI_TOTAL_TIMEOUT:-30}
     volumes:
       - phrase_data:/data
       - ../database:/database:ro                    # sumber data CSV (read-only)

@@ -196,6 +196,7 @@ keduanya bersifat sementara atau bisa dialihkan:
 |---|---|---|
 | `404` + "no longer available to new users" | Model ditutup untuk proyek baru | Model cadangan berikutnya dicoba |
 | `503` UNAVAILABLE + "experiencing high demand" | Model terbaru kebanjiran permintaan | Model cadangan berikutnya dicoba |
+| Tidak menjawab dalam `GEMINI_TIMEOUT` | Model menggantung | Model cadangan berikutnya dicoba, selama anggaran total masih ada |
 | `429` | Jatah harian model itu habis | Model cadangan berikutnya dicoba |
 
 Daftar model yang dicoba adalah `GEMINI_MODEL` lalu `GEMINI_FALLBACK_MODELS` secara
@@ -467,7 +468,7 @@ kondisi tiap service dapat diperiksa dari luar tanpa akses SSH.
 
 | Lingkup | Jumlah | Perkakas |
 |---|---|---|
-| phrase-service | 50 | pytest |
+| phrase-service | 51 | pytest |
 | user-service | 6 | pytest |
 | integration-service | 30 | pytest |
 | Aplikasi mobile | 83 | Jest |
