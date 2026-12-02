@@ -24,7 +24,7 @@ services:
       API_KEYS: ${API_KEYS:-}
       LINGOGO_API_URL: ${LINGOGO_API_URL:-https://lingogo.stei.site/api}
       LINGOGO_API_KEY: ${LINGOGO_API_KEY:?isi LINGOGO_API_KEY}
-      HISTORY_API_URL: ${HISTORY_API_URL:-https://thehistoryofid.stei.site/api}
+      HISTORY_API_URL: ${HISTORY_API_URL:-https://kiwi.stei.site/api}
       HISTORY_API_KEY: ${HISTORY_API_KEY:-}
       EDVANTA_API_URL: ${EDVANTA_API_URL:-https://edvanta.stei.site/api}
       EDVANTA_API_KEY: ${EDVANTA_API_KEY:-}

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Uji cepat API publik/lokal.
 #   BASE=https://lingogo.stei.site API_KEY=xxx DEMO_EMAIL=... DEMO_PASSWORD=... sh scripts/smoke-test.sh
-BASE="${BASE:-http://localhost:8080}"
+BASE="${BASE:-http://localhost:80}"   # GATEWAY_PORT di STB harus 80
 fail=0
 check() {  # nama, status_diharapkan, status_asli
   if [ "$2" = "$3" ]; then echo "OK    $1 ($3)"; else echo "GAGAL $1 (harap $2, dapat $3)"; fail=1; fi

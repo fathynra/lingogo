@@ -8,6 +8,7 @@ Dijalankan di luar STB; LingoGo dipanggil lewat HTTPS seperti klien biasa.
 """
 import hmac
 import os
+import pathlib
 import re
 import time
 import unicodedata
@@ -15,10 +16,16 @@ from typing import Any, Literal
 
 import httpx
 import jwt
+from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
+
+# Di Docker, Compose yang menyuntikkan variabelnya. Dijalankan langsung dengan uvicorn
+# (mode "program lokal") .env di folder ini yang dipakai. Variabel yang sudah ada di
+# environment tidak ditimpa, jadi nilai dari Compose tetap menang.
+load_dotenv(pathlib.Path(__file__).resolve().parent.parent / ".env")
 
 # ---------------------------------------------------------------- environment
 
@@ -29,7 +36,7 @@ API_KEYS_RAW = os.getenv("API_KEYS", "")
 
 LINGOGO_API_URL = os.getenv("LINGOGO_API_URL", "https://lingogo.stei.site/api").rstrip("/")
 LINGOGO_API_KEY = os.getenv("LINGOGO_API_KEY", "")
-HISTORY_API_URL = os.getenv("HISTORY_API_URL", "https://thehistoryofid.stei.site/api").rstrip("/")
+HISTORY_API_URL = os.getenv("HISTORY_API_URL", "https://kiwi.stei.site/api").rstrip("/")
 HISTORY_API_KEY = os.getenv("HISTORY_API_KEY", "")
 EDVANTA_API_URL = os.getenv("EDVANTA_API_URL", "https://edvanta.stei.site/api").rstrip("/")
 EDVANTA_API_KEY = os.getenv("EDVANTA_API_KEY", "")

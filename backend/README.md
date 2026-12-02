@@ -287,7 +287,7 @@ Edvanta memasok kelas untuk belajar setelahnya.
 
 | | TheHistoryOfIndonesia | Edvanta |
 |---|---|---|
-| Base URL | `https://thehistoryofid.stei.site/api` | `https://edvanta.stei.site/api` |
+| Base URL | `https://kiwi.stei.site/api` | `https://edvanta.stei.site/api` |
 | Endpoint | `GET /public/events`, `GET /public/learning-path` | `GET /classes`, `GET /lessons` |
 | Parameter | `keyword`, `kind`, `limit` (1–50) | `page`, `perPage` (≤100), `sort` |
 | Autentikasi | `X-API-Key` | `X-API-Key` |

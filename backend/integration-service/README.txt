@@ -1,15 +1,15 @@
 LingoGo Integration Service
 
-Layanan integrasi LingoGo (Tugas 3). Wisatawan memilih kota, lalu mendapat frasa
-bahasa daerahnya, sejarah tempat itu, dan kelas untuk belajar lebih lanjut —
-satu layanan baru dari tiga sumber.
+Layanan integrasi LingoGo (Tugas 3). Wisatawan memilih kota, lalu mendapat
+frasa bahasa daerahnya, sejarah tempat itu, dan kelas untuk belajar lebih
+lanjut — satu layanan baru dari tiga sumber.
 
 Dijalankan di luar STB (laptop/VPS) sesuai aturan tugas, dan memanggil
 https://lingogo.stei.site/api sebagai klien biasa.
 
-  Service ini memakai API LingoGo versi 2 (/cities, /cities/{code}/phrasebook).
-  Pastikan STB sudah menjalankan versi itu, bukan versi lama yang memakai
-  /destinations.
+  Service ini memakai API LingoGo versi 2 (/cities,
+  /cities/{code}/phrasebook). Pastikan STB sudah menjalankan versi itu, bukan
+  versi lama yang memakai /destinations.
 
 1. Kesepakatan integrasi
 
@@ -19,7 +19,7 @@ tokoh masa lalu di destinasi, Edvanta memasok kelas untuk belajar setelahnya.
 TheHistoryOfIndonesia
 
   ------------------ -------------------------------------------------
-  Base URL           https://thehistoryofid.stei.site/api
+  Base URL           https://kiwi.stei.site/api
   Endpoint dipakai   GET /public/events
   Parameter          keyword, kind, limit (1-50)
   Auth               X-API-Key
@@ -27,7 +27,7 @@ TheHistoryOfIndonesia
   Dipakai di         GET /destinations/{code}/heritage
   Batas mereka       Nginx 10 req/detik per IP, burst 20
   Pemanggilan kita   maks. 2 per permintaan, lalu cache 10 menit
-  Dokumentasi        https://thehistoryofid.stei.site/api/docs
+  Dokumentasi        https://kiwi.stei.site/api/docs
   Kontak             kelompok TheHistoryOfIndonesia, anggota Backend
   ------------------ -------------------------------------------------
 
@@ -48,8 +48,8 @@ Edvanta
 
 Yang kita sediakan untuk mereka: API publik LingoGo (/provinces, /cities,
 /cities/{code}/phrasebook, /languages, /categories, /phrases,
-/emergency-numbers) dengan header X-API-Key, satu kunci per kelompok, plus akun
-uji. Dokumentasi: https://lingogo.stei.site/api/docs.
+/emergency-numbers) dengan header X-API-Key, satu kunci per kelompok, plus
+akun uji. Dokumentasi: https://lingogo.stei.site/api/docs.
 
 Cara data mereka dipakai
 
@@ -58,24 +58,33 @@ sedangkan LingoGo punya 38. Supaya tiap destinasi tetap punya bahan belajar,
 pemilihan materi dari /public/learning-path dilakukan bertingkat, dan tingkat
 yang terpakai dikembalikan sebagai scope:
 
-  scope      Dasar pemilihan                                                       Cakupan
-  ---------- --------------------------------------------------------------------- ---------------------------------
-  provinsi   Bab yang dirujuk peristiwa setempat, atau menyebut nama provinsinya   14 provinsi
-  wilayah    Kata kunci pulau atau kaitan sejarah, mis. irian untuk Papua          23 provinsi
-  nasional   Bab bertema proklamasi dan kemerdekaan                                1 provinsi, Nusa Tenggara Barat
+  -----------------------------------------------------------------------------
+  scope                     Dasar pemilihan           Cakupan
+  ------------------------- ------------------------- -------------------------
+  provinsi                  Bab yang dirujuk          14 provinsi
+                            peristiwa setempat, atau  
+                            menyebut nama provinsinya 
+
+  wilayah                   Kata kunci pulau atau     23 provinsi
+                            kaitan sejarah, mis.      
+                            irian untuk Papua         
+
+  nasional                  Bab bertema proklamasi    1 provinsi, Nusa Tenggara
+                            dan kemerdekaan           Barat
+  -----------------------------------------------------------------------------
 
 Kata kunci wilayahnya diambil dari isi seed-data mereka, bukan dikarang: irian
 muncul di bab Demokrasi Terpimpin lewat Trikora, timor di bab Orde Baru dan
-Reformasi, kutai di bab Kutai dan Tarumanegara. Aplikasi menampilkan keterangan
-berbeda untuk tiap scope, jadi pengguna tahu kapan materinya bukan khusus daerah
-itu.
+Reformasi, kutai di bab Kutai dan Tarumanegara. Aplikasi menampilkan
+keterangan berbeda untuk tiap scope, jadi pengguna tahu kapan materinya bukan
+khusus daerah itu.
 
 Heritage. Kode kota diubah dulu jadi nama kota dan nama provinsi lewat layanan
 sendiri, karena kolom region di data mereka berisi nama provinsi dengan ejaan
 sama seperti tabel provinces LingoGo (Jawa Timur, DKI Jakarta, …). Nama kota
 dicoba dulu, nama provinsi jadi jaring aman. Hasilnya disaring supaya hanya
 menyisakan item yang letaknya di destinasi — pencarian mereka juga mencocokkan
-deskripsi, jadi tanpa penyaringan ini "Kongres Pemuda II" di Jakarta ikut
+deskripsi, jadi tanpa penyaringan ini “Kongres Pemuda II” di Jakarta ikut
 terbawa ke destinasi Surabaya karena deskripsinya menyebut Surabaya. Sisanya
 diurutkan menurut tahun.
 
@@ -93,8 +102,8 @@ Ketahanan gangguan
     jam.
 -   Saat mitra mati, HTTP tetap 200. Bagian itu kosong, source.available
     bernilai false, dan source.message berisi pesan siap tampil sesuai ui.
--   Tiap bagian membawa source sendiri, jadi satu mitra mati tidak mengosongkan
-    bagian yang lain.
+-   Tiap bagian membawa source sendiri, jadi satu mitra mati tidak
+    mengosongkan bagian yang lain.
 
 2. Endpoint
 
@@ -103,13 +112,23 @@ Base URL lokal http://localhost:8090, Swagger UI di /docs.
 Auth masuk sama dengan LingoGo: X-API-Key: <kunci kelompok> atau
 Authorization: Bearer <JWT dari POST /auth/login>. Hanya /health yang terbuka.
 
-  Path                                Sumber        Keterangan
-  ----------------------------------- ------------- ----------------------------------------
-  GET /health                         –             Status service dan kesiapan tiap kunci
-  GET /partners                       kedua mitra   Status hidup/mati tiap mitra
-  GET /destinations/{code}/heritage   History       Peristiwa dan tokoh di destinasi
-  GET /destinations/{code}/courses    Edvanta       Kelas yang relevan
-  GET /destinations/{code}/guide      ketiganya     Gabungan frasa, sejarah, kelas
+  ---------------------------------------------------------------------------------------
+  Path                                Sumber                    Keterangan
+  ----------------------------------- ------------------------- -------------------------
+  GET /health                         –                         Status service dan
+                                                                kesiapan tiap kunci
+
+  GET /partners                       kedua mitra               Status hidup/mati tiap
+                                                                mitra
+
+  GET /destinations/{code}/heritage   History                   Peristiwa dan tokoh di
+                                                                destinasi
+
+  GET /destinations/{code}/courses    Edvanta                   Kelas yang relevan
+
+  GET /destinations/{code}/guide      ketiganya                 Gabungan frasa, sejarah,
+                                                                kelas
+  ---------------------------------------------------------------------------------------
 
 Parameter: heritage menerima ui, kind (event atau figure), dan limit 1-50.
 courses menerima ui, limit 1-50, dan matched_only. guide menerima ui, pron,
@@ -159,13 +178,39 @@ Saat mitra mati, status tetap 200:
     docker compose up -d --build
     curl http://localhost:8090/health
 
-Tanpa Docker:
+Dokumen tugas mengizinkan layanan ini dijalankan sebagai program lokal, jadi
+Docker tidak wajib. Berkas .env di folder ini dimuat sendiri oleh aplikasinya,
+sehingga tidak perlu mengekspor variabelnya lebih dulu. Nilai yang sudah ada
+di environment tidak ditimpa, jadi di Docker nilai dari Compose tetap menang.
+
+Tanpa Docker, di Linux atau macOS:
 
     python -m venv .venv && source .venv/bin/activate
     pip install -r requirements-dev.txt
-    set -a && source .env && set +a
     uvicorn app.main:app --reload --port 8090
-    pytest                   # 20 tes, tidak butuh internet
+    pytest                   # 28 tes, tidak butuh internet
+
+Tanpa Docker, di Windows (PowerShell):
+
+    python -m venv .venv
+    .\.venv\Scripts\Activate.ps1
+    pip install -r requirements.txt
+    python -m uvicorn app.main:app --host 0.0.0.0 --port 8090
+
+--host 0.0.0.0 wajib bila aplikasi mobile di HP perlu memanggilnya: tanpa itu
+uvicorn hanya menerima koneksi dari komputer itu sendiri. Windows Firewall
+juga memblokir koneksi masuk ke port itu, jadi izinkan sekali dari PowerShell
+sebagai Administrator:
+
+    New-NetFirewallRule -DisplayName "LingoGo integrasi 8090" -Direction Inbound `
+      -Protocol TCP -LocalPort 8090 -Action Allow -Profile Private
+
+Lalu isi EXPO_PUBLIC_INTEGRATION_URL di mobile-app/.env dengan IP laptop di
+jaringan itu, bukan localhost, karena HP perlu menjangkau laptop.
+
+Jendela PowerShell itu harus tetap terbuka selama layanan dipakai. Untuk
+memastikan .env benar-benar terbaca: $env:HISTORY_API_KEY harus menampilkan
+kuncinya.
 
 Kunci di LINGOGO_API_KEY harus terdaftar di API_KEYS pada .env STB, mengikuti
 ejaan nama yang sudah dipakai di sana:
@@ -176,12 +221,12 @@ Setelah menambahkannya di STB: docker compose up -d (phrase-service membaca
 API_KEYS saat start).
 
 Kalau ingin URL publik sendiri, buat Cloudflare Tunnel kedua dengan hostname
-lingogo-int.stei.site → http://integration-service:8000, isi TUNNEL_TOKEN, lalu
-docker compose --profile tunnel up -d --build.
+lingogo-int.stei.site → http://integration-service:8000, isi TUNNEL_TOKEN,
+lalu docker compose --profile tunnel up -d --build.
 
 4. Struktur
 
     integration-service/
     ├─ app/main.py               seluruh service: env, auth, cache, upstream, relevansi, endpoint
-    ├─ tests/test_integration.py 20 tes, upstream dipalsukan
+    ├─ tests/test_integration.py 28 tes, upstream dipalsukan
     └─ Dockerfile  docker-compose.yml  requirements.txt  requirements-dev.txt  .env.example
