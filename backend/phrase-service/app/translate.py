@@ -58,10 +58,14 @@ MESSAGES = {
     },
 }
 
-# Google menutup model lama bagi proyek baru, dan model terbaru sering kebanjiran
-# permintaan. Keduanya gagal dengan cara yang bisa dipulihkan: coba model berikutnya.
+# Tiga kegagalan yang bisa dipulihkan dengan mencoba model berikutnya:
+#   404 - Google menutup model itu bagi proyek baru
+#   503 - model terbaru sedang kebanjiran permintaan
+#   429 - jatah harian model itu habis. Kuota tier gratis dihitung per model, bukan per
+#         kunci, jadi model lain -- terutama varian lite -- biasanya masih punya jatah.
 _RETRYABLE = (500, 503)
 _RETIRED = (404,)
+_EXHAUSTED = (429,)
 _BACKOFF_SECONDS = 0.8
 
 # Status upstream yang tidak boleh diteruskan apa adanya. 401/403 dari Google berarti
@@ -137,15 +141,14 @@ async def translate(sentence: str, language, ui: str = "id") -> dict:
             except httpx.HTTPError:
                 raise _fail("upstream", ui)
 
-            if res.status_code == 429:
-                # Kuota menempel pada kunci, bukan pada model: model lain pun akan ditolak.
-                raise _fail("quota", ui, 429)
             if res.status_code < 400:
                 model_used = model
                 break
 
             print(f"[translate] {model} HTTP {res.status_code}: {res.text[:300]}", flush=True)
-            if res.status_code in _RETRYABLE:
+            if res.status_code in _EXHAUSTED:
+                last = "quota"
+            elif res.status_code in _RETRYABLE:
                 last = "busy"
             elif res.status_code in _RETIRED:
                 last = "model"
@@ -155,7 +158,8 @@ async def translate(sentence: str, language, ui: str = "id") -> dict:
                 await asyncio.sleep(_BACKOFF_SECONDS)
 
     if model_used is None:
-        raise _fail(last, ui, 503 if last == "busy" else _UPSTREAM_FAILURE)
+        status = {"busy": 503, "quota": 429}.get(last, _UPSTREAM_FAILURE)
+        raise _fail(last, ui, status)
 
     try:
         raw = _text_of(res.json())

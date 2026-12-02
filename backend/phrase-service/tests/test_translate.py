@@ -124,12 +124,6 @@ def test_fitur_mati_tanpa_kunci(client, user, monkeypatch):
     assert r.status_code == 503 and "belum diaktifkan" in r.json()["detail"]
 
 
-def test_kuota_habis(client, user, gemini):
-    gemini.result = FakeResponse(status_code=429, payload={})
-    r = client.post(URL, params={"ui": "id"}, json=BODY, headers=user)
-    assert r.status_code == 429 and "Kuota" in r.json()["detail"]
-
-
 def test_kunci_server_ditolak_bukan_401(client, user, gemini):
     """403 dari Google soal kunci server, bukan sesi pengguna: jangan sampai app logout."""
     gemini.result = FakeResponse(status_code=403, payload={"error": {"message": "API key not valid"}})
@@ -185,7 +179,7 @@ def test_semua_model_sibuk(client, user, gemini):
         "error": {"message": "This model is currently experiencing high demand."}})
     r = client.post(URL, params={"ui": "id"}, json=BODY, headers=user)
     assert r.status_code == 503 and "sibuk" in r.json()["detail"]
-    assert len(gemini.urls) == 3        # utama + dua cadangan
+    assert len(gemini.urls) == len(config.gemini_models())   # seluruh rantai dicoba
 
 
 def test_semua_model_ditutup(client, user, gemini):
@@ -195,11 +189,24 @@ def test_semua_model_ditutup(client, user, gemini):
     assert r.status_code == 502 and "tidak tersedia" in r.json()["detail"]
 
 
-def test_kuota_tidak_mencoba_model_lain(client, user, gemini):
-    """Kuota menempel pada kunci, jadi mencoba model lain hanya memperlambat."""
-    gemini.result = FakeResponse(status_code=429, payload={})
-    assert client.post(URL, json=BODY, headers=user).status_code == 429
-    assert len(gemini.urls) == 1
+def test_kuota_model_habis_jatuh_ke_cadangan(client, user, gemini):
+    """Kuota tier gratis per model: jatah model lain masih bisa dipakai."""
+    gemini.per_model = {
+        "gemini-3.8-flash": FakeResponse(status_code=429, payload={
+            "error": {"message": "You exceeded your current quota"}}),
+        "gemini-3.5-flash": FakeResponse(raw=json.dumps(ANSWER)),
+    }
+    r = client.post(URL, json=BODY, headers=user)
+    assert r.status_code == 200
+    assert r.json()["generated_by"] == "gemini-3.5-flash"
+
+
+def test_semua_kuota_habis(client, user, gemini):
+    gemini.result = FakeResponse(status_code=429, payload={
+        "error": {"message": "You exceeded your current quota"}})
+    r = client.post(URL, params={"ui": "id"}, json=BODY, headers=user)
+    assert r.status_code == 429 and "Kuota" in r.json()["detail"]
+    assert len(gemini.urls) == len(config.gemini_models())   # seluruh rantai dicoba
 
 
 def test_bahasa_tidak_ada(client, user, gemini):
