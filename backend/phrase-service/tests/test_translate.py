@@ -53,8 +53,8 @@ class FakeClient:
     async def __aexit__(self, *a):
         return False
 
-    async def post(self, url, json=None, headers=None):
-        FakeClient.sent = {"url": url, "body": json, "headers": headers}
+    async def post(self, url, json=None, headers=None, timeout=None):
+        FakeClient.sent = {"url": url, "body": json, "headers": headers, "timeout": timeout}
         FakeClient.urls.append(url)
         model = url.rsplit("/", 1)[-1].split(":")[0]
         outcome = FakeClient.per_model.get(model, FakeClient.result)
@@ -70,6 +70,7 @@ def gemini(monkeypatch):
     monkeypatch.setattr(config, "GEMINI_MODEL", "gemini-3.8-flash")
     monkeypatch.setattr(config, "GEMINI_FALLBACK_RAW", "gemini-3.5-flash,gemini-flash-latest")
     monkeypatch.setattr(tr, "_BACKOFF_SECONDS", 0)      # tes tidak perlu menunggu
+    monkeypatch.setattr(config, "GEMINI_TOTAL_TIMEOUT", 30)
     monkeypatch.setattr(tr.httpx, "AsyncClient", FakeClient)
     FakeClient.result = FakeResponse(raw=json.dumps(ANSWER))
     FakeClient.per_model = {}
@@ -216,3 +217,20 @@ def test_bahasa_tidak_ada(client, user, gemini):
 def test_kalimat_kosong_dan_kepanjangan(client, user, gemini):
     assert client.post(URL, json={"sentence": ""}, headers=user).status_code == 422
     assert client.post(URL, json={"sentence": "a" * 201}, headers=user).status_code == 422
+
+
+def test_anggaran_waktu_menghentikan_rantai(client, user, gemini, monkeypatch):
+    """Tanpa batas total, lima model x batas per percobaan melewati batas tunggu gateway."""
+    monkeypatch.setattr(config, "GEMINI_TOTAL_TIMEOUT", 0)
+    gemini.result = FakeResponse(status_code=503, payload={
+        "error": {"message": "This model is currently experiencing high demand."}})
+    r = client.post(URL, params={"ui": "id"}, json=BODY, headers=user)
+    assert r.status_code == 503
+    assert len(gemini.urls) == 1        # berhenti setelah model pertama
+
+
+def test_batas_tiap_percobaan_tidak_melewati_anggaran(client, user, gemini, monkeypatch):
+    monkeypatch.setattr(config, "GEMINI_TIMEOUT", 12)
+    monkeypatch.setattr(config, "GEMINI_TOTAL_TIMEOUT", 30)
+    client.post(URL, json=BODY, headers=user)
+    assert gemini.sent["timeout"] <= 12

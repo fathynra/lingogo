@@ -16,8 +16,12 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 # Dicoba berurutan bila model utama ditutup Google atau sedang kebanjiran permintaan.
 GEMINI_FALLBACK_RAW = os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-flash-latest")
-# Per percobaan, bukan total. Harus lebih kecil dari proxy_read_timeout gateway.
-GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "15"))
+# Batas tiap percobaan ke satu model.
+GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "12"))
+# Batas seluruh rantai. Tanpa ini, lima model x batas per percobaan bisa melewati batas
+# tunggu gateway dan Cloudflare, sehingga pengguna melihat galat timeout yang tidak
+# menjelaskan apa pun. Harus tetap lebih kecil dari proxy_read_timeout gateway (50s).
+GEMINI_TOTAL_TIMEOUT = float(os.getenv("GEMINI_TOTAL_TIMEOUT", "30"))
 
 
 def gemini_models():

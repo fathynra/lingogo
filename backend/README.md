@@ -212,10 +212,12 @@ adalah cadangan. Daftar model yang melayani `generateContent` untuk sebuah kunci
 dilihat lewat `GET /v1beta/models`; perlu dicatat bahwa daftar itu dapat memuat model yang
 sudah ditutup, jadi keberadaannya di daftar bukan jaminan.
 
-Endpoint ini memiliki `proxy_read_timeout` sendiri di gateway (50 detik), lebih panjang
-dari 15 detik yang dipakai endpoint lain, karena satu permintaan menunggu Google dan
-mungkin beberapa model. Batas waktu tiap percobaan ke Google diatur `GEMINI_TIMEOUT`
-dan harus tetap lebih kecil dari batas gateway itu.
+Waktunya dibatasi di tiga tingkat, dan ketiganya harus berurutan dari kecil ke besar:
+`GEMINI_TIMEOUT` (12 detik) membatasi satu percobaan ke satu model, `GEMINI_TOTAL_TIMEOUT`
+(30 detik) membatasi seluruh rantai, dan `proxy_read_timeout` endpoint ini di gateway
+(50 detik) menjadi jaring terakhir — endpoint lain memakai 15 detik. Tanpa batas total,
+lima model dikali batas per percobaan bisa melewati batas tunggu gateway dan Cloudflare,
+sehingga pengguna hanya melihat galat timeout yang tidak menjelaskan apa pun.
 
 Bila `GEMINI_API_KEY` kosong, endpoint ini menjawab `503` dan seluruh endpoint lain tetap
 berjalan normal. Galat dari Google tidak diteruskan apa adanya: `401`/`403` dari Google
@@ -379,7 +381,8 @@ membacanya saat penyemaian dan akan berhenti bila tidak ditemukan.
 | `GEMINI_API_KEY` | Kunci Gemini untuk endpoint terjemahan; kosong = fitur itu mati |
 | `GEMINI_MODEL` | Model utama, bawaan `gemini-3.8-flash` |
 | `GEMINI_FALLBACK_MODELS` | Model cadangan dipisah koma, dicoba berurutan |
-| `GEMINI_TIMEOUT` | Batas waktu tiap percobaan ke Google dalam detik, bawaan 15 |
+| `GEMINI_TIMEOUT` | Batas satu percobaan ke satu model dalam detik, bawaan 12 |
+| `GEMINI_TOTAL_TIMEOUT` | Batas seluruh rantai model dalam detik, bawaan 30 |
 
 Berkas `.env` tidak pernah dimasukkan ke repositori.
 
@@ -464,7 +467,7 @@ kondisi tiap service dapat diperiksa dari luar tanpa akses SSH.
 
 | Lingkup | Jumlah | Perkakas |
 |---|---|---|
-| phrase-service | 48 | pytest |
+| phrase-service | 50 | pytest |
 | user-service | 6 | pytest |
 | integration-service | 30 | pytest |
 | Aplikasi mobile | 83 | Jest |

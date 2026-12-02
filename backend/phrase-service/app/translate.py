@@ -7,6 +7,7 @@ tidak perlu ikut tertanam di dalam APK yang dibagikan.
 
 import asyncio
 import json
+import time
 
 import httpx
 from fastapi import HTTPException
@@ -132,10 +133,18 @@ async def translate(sentence: str, language, ui: str = "id") -> dict:
     res = None
     model_used = None
     last = "upstream"
+    deadline = time.monotonic() + config.GEMINI_TOTAL_TIMEOUT
     async with httpx.AsyncClient(timeout=config.GEMINI_TIMEOUT) as client:
         for position, model in enumerate(models):
+            remaining = deadline - time.monotonic()
+            # Model pertama selalu dicoba; sisanya hanya bila anggaran waktu masih ada.
+            if position and remaining <= 1:
+                print(f"[translate] anggaran waktu habis setelah {position} model", flush=True)
+                break
             try:
-                res = await client.post(f"{BASE}/{model}:generateContent", json=body, headers=headers)
+                res = await client.post(f"{BASE}/{model}:generateContent", json=body,
+                                        headers=headers,
+                                        timeout=min(config.GEMINI_TIMEOUT, max(remaining, 1.0)))
             except httpx.TimeoutException:
                 raise _fail("timeout", ui, 504)
             except httpx.HTTPError:
@@ -154,7 +163,7 @@ async def translate(sentence: str, language, ui: str = "id") -> dict:
                 last = "model"
             else:
                 raise _fail("upstream", ui)
-            if position + 1 < len(models):
+            if position + 1 < len(models) and deadline - time.monotonic() > _BACKOFF_SECONDS:
                 await asyncio.sleep(_BACKOFF_SECONDS)
 
     if model_used is None:
