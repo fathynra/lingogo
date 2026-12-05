@@ -8,6 +8,7 @@ Dijalankan di luar STB; LingoGo dipanggil lewat HTTPS seperti klien biasa.
 """
 import hmac
 import os
+from urllib.parse import quote, urlsplit
 import pathlib
 import re
 import time
@@ -145,10 +146,30 @@ def failed_status(source: str, name: str, code: str, ui: str, detail: str | None
             "detail": detail}
 
 
+def allowed_hosts() -> set[str]:
+    """Host mitra yang boleh dihubungi, diturunkan dari konfigurasi yang sama."""
+    return {urlsplit(u).netloc for u in (LINGOGO_API_URL, HISTORY_API_URL, EDVANTA_API_URL) if u}
+
+
+def check_target(url: str) -> None:
+    """Tolak URL yang keluar dari host mitra.
+
+    Sebagian URL disusun dari nilai yang datang dari jalur permintaan, misalnya kode
+    kota. Tanpa pemeriksaan ini, nilai seperti '..%2F..' bisa menggeser tujuan ke host
+    lain, dan service ini membawa API key mitra di headernya.
+    """
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.netloc not in allowed_hosts():
+        raise UpstreamError("unreachable", f"tujuan di luar daftar mitra: {parts.netloc or url}")
+
+
 async def fetch_json(url: str, *, headers: dict[str, str], params: dict | None = None) -> Any:
     """GET JSON sekali jalan, tanpa retry. Semua kegagalan jadi UpstreamError."""
+    check_target(url)
     try:
-        async with httpx.AsyncClient(timeout=UPSTREAM_TIMEOUT, follow_redirects=True) as http:
+        # Redirect tidak diikuti: tujuan akhirnya tidak lagi terjamin ada di daftar
+        # mitra, sedangkan header permintaan ini memuat API key mereka.
+        async with httpx.AsyncClient(timeout=UPSTREAM_TIMEOUT, follow_redirects=False) as http:
             res = await http.get(url, headers=headers, params=params)
     except httpx.TimeoutException as e:
         raise UpstreamError("timeout", str(e)) from e
@@ -517,7 +538,7 @@ def _lingogo_headers() -> dict[str, str]:
 async def get_city(code: str, ui: str) -> dict:
     try:
         data, _, _ = await cached_fetch(f"lingogo:city:{code}:{ui}",
-                                        f"{LINGOGO_API_URL}/cities/{code}",
+                                        f"{LINGOGO_API_URL}/cities/{quote(code, safe='')}",
                                         headers=_lingogo_headers(), params={"ui": ui})
     except UpstreamError as e:
         if e.code == "upstream_error" and e.detail == "HTTP 404":
@@ -549,7 +570,7 @@ async def get_phrasebook(code: str, ui: str, pron: str) -> dict | None:
     """None kalau gagal: bagian frasa boleh kosong tanpa menjatuhkan panduan destinasi."""
     try:
         data, _, _ = await cached_fetch(f"lingogo:phrasebook:{code}:{ui}:{pron}",
-                                        f"{LINGOGO_API_URL}/cities/{code}/phrasebook",
+                                        f"{LINGOGO_API_URL}/cities/{quote(code, safe='')}/phrasebook",
                                         headers=_lingogo_headers(),
                                         params={"ui": ui, "pron": pron})
     except UpstreamError:

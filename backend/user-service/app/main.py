@@ -15,7 +15,7 @@ _bearer = HTTPBearer(auto_error=False, description="JWT dari POST /auth/login")
 
 
 def _hash(pw: str) -> str:
-    return bcrypt.hashpw(pw.encode()[:72], bcrypt.gensalt(rounds=10)).decode()
+    return bcrypt.hashpw(pw.encode()[:72], bcrypt.gensalt(rounds=config.BCRYPT_ROUNDS)).decode()
 
 
 def _verify(pw: str, h: str) -> bool:

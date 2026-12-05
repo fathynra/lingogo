@@ -200,9 +200,13 @@ keduanya bersifat sementara atau bisa dialihkan:
 | `429` | Jatah harian model itu habis | Model cadangan berikutnya dicoba |
 
 Daftar model yang dicoba adalah `GEMINI_MODEL` lalu `GEMINI_FALLBACK_MODELS` secara
-berurutan, dengan jeda singkat di antaranya. Rantai bawaannya mencampur model penuh dan
-model `-lite`: untuk frasa pendek beserta panduan bacanya kemampuan model lite sudah
-cukup, sementara kapasitasnya jauh lebih lega saat model terbaru kebanjiran permintaan.
+berurutan, dengan jeda singkat di antaranya. Rantai bawaannya menaruh model `-lite` di depan
+dan model unggulan di belakang. Itu keputusan berdasarkan pengukuran, bukan selera: saat
+pengujian di STB, `gemini-3.8-flash` dan `gemini-3.5-flash` masing-masing menggantung
+sampai batas 12 detik, sementara `gemini-3.5-flash-lite` menjawab dalam sekitar 2 detik
+dengan hasil yang memadai untuk frasa pendek — lengkap dengan ragam Krama yang benar dan
+panduan pelafalannya. Dengan urutan lama, satu terjemahan memakan 26 detik; dengan lite
+di depan, sekitar 2 detik. Model unggulan tetap dicoba bila lite gagal.
 Kuota tier gratis Gemini dihitung **per model**, bukan per kunci, jadi `429` pada satu
 model tidak berarti model lain ikut habis — varian `-lite` umumnya berjatah lebih besar.
 Karena itu `429` pun dilanjutkan ke model berikutnya, dan baru dilaporkan sebagai kuota
@@ -379,6 +383,7 @@ membacanya saat penyemaian dan akan berhenti bila tidak ditemukan.
 | `DEMO_EMAIL`, `DEMO_PASSWORD` | Akun uji untuk penilai dan kelompok lain |
 | `GATEWAY_PORT` | Port gateway di host. **Harus 80 di STB**; 8080 hanya untuk uji di laptop |
 | `TUNNEL_TOKEN` | Hanya dipakai bila tunnel dijalankan sebagai container |
+| `BCRYPT_ROUNDS` | Biaya kerja bcrypt, bawaan 12 (anjuran OWASP) |
 | `GEMINI_API_KEY` | Kunci Gemini untuk endpoint terjemahan; kosong = fitur itu mati |
 | `GEMINI_MODEL` | Model utama, bawaan `gemini-3.8-flash` |
 | `GEMINI_FALLBACK_MODELS` | Model cadangan dipisah koma, dicoba berurutan |
@@ -464,13 +469,55 @@ kondisi tiap service dapat diperiksa dari luar tanpa akses SSH.
 
 ---
 
-## 8. Pengujian
+## 8. Keamanan dan kualitas kode
+
+Analisis statis dijalankan dengan SonarQube Cloud pada repositori ini. Dua belas temuan
+yang muncul pada pemindaian 5 Desember 2026 ditangani seperti berikut.
+
+| Berkas | Temuan | Penanganan |
+|---|---|---|
+| `user-service/app/main.py` | Parameter bcrypt lemah (`rounds=10`) | Naik ke 12, dapat diatur lewat `BCRYPT_ROUNDS` |
+| `user-service/app/schemas.py` | Regex email berpotensi backtracking super-linear | Titik dikeluarkan dari kelas karakter tiap label domain |
+| `integration-service/app/main.py` | API traversal lewat permintaan HTTP di `fetch_json()` | Tujuan diperiksa terhadap daftar host mitra; redirect tidak diikuti; segmen dari pengguna di-`quote` |
+| `tools/export_docs.py` | Menulis ke direktori yang dapat ditulis siapa saja (`/tmp`) | Direktori sementara milik proses, dihapus setelah selesai |
+| `gateway/docs/index.html` (2 temuan) | Aset CDN tanpa atribut `integrity` | Aset Swagger UI 5.36.0 disajikan sendiri, bukan dari CDN |
+| 3 × `Dockerfile` (6 temuan) | Dependensi tanpa penguncian versi, dan tanpa `--only-binary :all:` | `requirements.lock` dengan versi dan hash terkunci, dipasang memakai `--require-hashes --only-binary :all:` |
+
+Dua peringatan analisis — versi Python tidak ditetapkan dan `sonar.tests` belum
+dikonfigurasi — ditangani lewat `sonar-project.properties` di akar repositori.
+
+### Penguncian dependensi
+
+`requirements.txt` tetap menjadi sumber yang dibaca manusia; `requirements.lock`
+diturunkan darinya dan memuat seluruh dependensi termasuk turunannya, lengkap dengan
+hash tiap roda. Hash untuk aarch64 dan x86_64 dicantumkan berdampingan, sehingga satu
+berkas yang sama sah dipakai baik di STB maupun di laptop. Cara membuatnya ulang
+tercantum sebagai komentar di dalam berkas lock itu sendiri.
+
+Pemasangan memakai `--require-hashes`, yang menolak berkas yang hashnya tidak cocok,
+dan `--only-binary :all:`, yang mencegah pip menjalankan `setup.py` dari paket sumber.
+
+### Catatan biaya bcrypt
+
+Menaikkan biaya kerja dari 10 ke 12 membuat satu hash kira-kira empat kali lebih lambat
+— sekitar 65 ms menjadi 267 ms pada prosesor x86. STB memakai CPU ARM yang jauh lebih
+lamban, jadi dampaknya pada waktu login perlu diukur setelah penerapan. Bila terasa
+berat, `BCRYPT_ROUNDS` dapat diturunkan tanpa mengubah kode dan tanpa membuat hash lama
+menjadi tidak sah, karena bcrypt menyimpan biayanya di dalam hash.
+
+### Dokumentasi tanpa CDN
+
+Aset Swagger UI kini berada di `gateway/docs/` dan disajikan nginx di bawah
+`/api/docs/`. Selain menghapus temuan integritas, ini membuat halaman `/api/docs`
+tetap terbuka di jaringan yang memblokir unpkg.
+
+## 9. Pengujian
 
 | Lingkup | Jumlah | Perkakas |
 |---|---|---|
 | phrase-service | 51 | pytest |
-| user-service | 6 | pytest |
-| integration-service | 30 | pytest |
+| user-service | 8 | pytest |
+| integration-service | 33 | pytest |
 | Aplikasi mobile | 83 | Jest |
 | **Total** | **167** | |
 
@@ -496,7 +543,7 @@ sh backend/scripts/smoke-test.sh
 
 ---
 
-## 9. Struktur repositori
+## 10. Struktur repositori
 
 ```
 lingogo/
@@ -507,7 +554,16 @@ lingogo/
 │  ├─ gateway/                 Nginx: routing, rate limit, CORS
 │  ├─ integration-service/     Layanan integrasi (dijalankan di luar STB)
 │  ├─ scripts/                 deploy, backup, smoke-test, gen-secrets
+│  ├─ tools/export_docs.py     Membuat openapi.yaml dan koleksi Postman
 │  ├─ docker-compose.yml
 │  └─ api.http                 Kumpulan permintaan untuk REST Client
+├─ sonar-project.properties    Konfigurasi analisis statis
 └─ mobile-app/                 Aplikasi React Native (Expo)
 ```
+
+Tiap service memuat `requirements.txt` sebagai daftar yang dibaca manusia dan
+`requirements.lock` sebagai kunci versi beserta hashnya. `gateway/docs/` memuat
+`openapi.yaml` dan aset Swagger UI yang disajikan sendiri.
+
+Folder `mobile-app/` tidak diikutsertakan ke repositori, sehingga kunci API di
+`mobile-app/.env` dan `eas.json` tidak pernah ter-commit.

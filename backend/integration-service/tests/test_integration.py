@@ -445,3 +445,28 @@ def test_sebagian_gagal_tetap_menyajikan_materi(client, user, fake):
     assert body["source"]["degraded"] is True
     assert body["source"]["error"] == "timeout"
     assert "tidak merespons" in body["source"]["message"]
+
+
+# ------------------------------------------------- batas tujuan permintaan keluar
+def test_tujuan_di_luar_host_mitra_ditolak():
+    """Sebagian URL disusun dari nilai di jalur permintaan, jadi tujuannya diperiksa."""
+    for url in ("https://contoh-jahat.example/api/cities/3578",
+                "http://kiwi.stei.site/api/public/events",        # bukan https
+                "https://kiwi.stei.site.jahat.example/api/public/events"):
+        with pytest.raises(main.UpstreamError) as e:
+            main.check_target(url)
+        assert e.value.code == "unreachable"
+
+
+def test_tujuan_ke_host_mitra_diterima():
+    for url in (f"{main.LINGOGO_API_URL}/cities/3578",
+                f"{main.HISTORY_API_URL}/public/events",
+                f"{main.EDVANTA_API_URL}/classes"):
+        main.check_target(url)      # tidak melempar
+
+
+def test_kode_kota_aneh_tidak_menggeser_tujuan(client, user, fake):
+    """'..%2F..' pada kode kota tidak boleh keluar dari host LingoGo."""
+    client.get("/destinations/..%2F..%2Fevil/heritage?ui=id", headers=user)
+    for url, _ in fake.calls:
+        main.check_target(url)      # setiap tujuan yang dipanggil tetap sah

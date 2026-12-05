@@ -3,7 +3,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+# Titik dikeluarkan dari kelas karakter tiap label supaya mesin regex tidak perlu
+# mundur-coba saat bagian domain gagal cocok.
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$")
 LANG_RE = re.compile(r"^[a-z]{2,3}_[A-Z]{2}$")
 
 

@@ -27,7 +27,18 @@ docker compose --profile tunnel up -d --build
 # -> domain publik balas 502 walau localhost sehat. Restart tunnel supaya resolve ulang.
 docker compose restart tunnel
 docker compose ps
-sleep 15                    # phrase-service menyemai 514 kota dulu; jangan uji terlalu cepat
+# phrase-service menyemai 514 kota saat start, dan di STB itu puluhan detik. Menguji
+# terlalu cepat memberi 502 dari nginx yang mudah tertukar dengan kerusakan sungguhan,
+# jadi tunggu sampai benar-benar siap daripada menebak lamanya.
+printf 'menunggu phrase-service'
+i=0
+until curl -fsS "http://localhost:${GATEWAY_PORT:-80}/api/health/phrase-service" >/dev/null 2>&1; do
+  i=$((i + 1))
+  [ "$i" -gt 40 ] && { echo " tidak siap setelah 120 detik"; docker compose logs --tail 30 phrase-service; exit 1; }
+  printf '.'
+  sleep 3
+done
+echo ' siap'
 curl -fsS "http://localhost:${GATEWAY_PORT:-80}/api/health" && echo
 curl -fsS https://lingogo.stei.site/api/health && echo
 docker compose logs phrase-service 2>&1 | grep '\[seed\]' | tail -3

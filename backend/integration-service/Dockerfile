@@ -1,8 +1,11 @@
 FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /srv
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# requirements.lock mengunci versi DAN hash tiap roda, termasuk dependensi turunan.
+# --require-hashes menolak berkas yang tidak cocok, --only-binary mencegah pip
+# menjalankan setup.py dari sumber yang belum diperiksa.
+COPY requirements.txt requirements.lock ./
+RUN pip install --no-cache-dir --only-binary :all: --require-hashes -r requirements.lock
 COPY app ./app
 RUN useradd -r -u 1001 svc
 USER svc

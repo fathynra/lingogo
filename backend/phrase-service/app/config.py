@@ -13,9 +13,12 @@ JWT_ALGORITHM = "HS256"
 
 # Terjemahan AI. Kosong = endpoint translate mematikan diri (503), service tetap jalan.
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 # Dicoba berurutan bila model utama ditutup Google atau sedang kebanjiran permintaan.
-GEMINI_FALLBACK_RAW = os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-flash-latest")
+# Model lite di depan bukan karena lebih baik, tapi karena terukur menjawab: saat
+# pengujian, model unggulan menggantung 12 detik masing-masing sementara lite
+# menjawab dalam sekitar 2 detik. Model unggulan tetap ada di belakang.
+GEMINI_FALLBACK_RAW = os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.1-flash-lite,gemini-3.5-flash,gemini-flash-latest,gemini-3.8-flash")
 # Batas tiap percobaan ke satu model.
 GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "12"))
 # Batas seluruh rantai. Tanpa ini, lima model x batas per percobaan bisa melewati batas

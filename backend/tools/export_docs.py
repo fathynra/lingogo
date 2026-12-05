@@ -8,14 +8,21 @@ Jalankan setiap kali endpoint berubah, lalu commit hasilnya.
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml  # pip install pyyaml
 
 ROOT = Path(__file__).resolve().parent.parent
-ENV = {**os.environ, "JWT_SECRET": "x" * 32, "DB_PATH": "/tmp/_export.db", "DATABASE_DIR": str(ROOT.parent / "database")}
+# Direktori sementara milik proses ini sendiri, bukan /tmp bersama: di mesin yang
+# dipakai banyak orang, nama tetap di /tmp bisa ditebak dan didahului orang lain.
+WORKDIR = tempfile.mkdtemp(prefix="lingogo-export-")
+ENV = {**os.environ, "JWT_SECRET": "x" * 32,
+       "DB_PATH": str(Path(WORKDIR) / "export.db"),
+       "DATABASE_DIR": str(ROOT.parent / "database")}
 
 
 def spec_of(service: str) -> dict:
@@ -151,4 +158,7 @@ def postman(base):
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        shutil.rmtree(WORKDIR, ignore_errors=True)

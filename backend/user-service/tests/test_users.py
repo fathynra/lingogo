@@ -63,3 +63,21 @@ def test_logout_revokes_token(client):
 def test_admin_bootstrap(client):
     r = client.post("/auth/login", json={"email": "admin@lingogo.test", "password": "admin-pass-123"})
     assert r.status_code == 200 and r.json()["user"]["role"] == "admin"
+
+
+def test_regex_email_menerima_dan_menolak():
+    from app.schemas import EMAIL_RE
+    for sah in ("a@b.co", "demo@lingogo.stei.site", "nama.depan+tag@sub.contoh.ac.id"):
+        assert EMAIL_RE.match(sah), sah
+    for tolak in ("tanpa-at.contoh.com", "a@b", "a@@b.co", "a@b.", "a b@c.co", "@b.co"):
+        assert not EMAIL_RE.match(tolak), tolak
+
+
+def test_regex_email_tidak_meledak_pada_masukan_jahat():
+    """Pola lama bisa mundur-coba berlipat; ini menjaga agar tidak kembali."""
+    import time
+    from app.schemas import EMAIL_RE
+    jahat = "a@" + "a" * 4000 + "!"
+    mulai = time.perf_counter()
+    EMAIL_RE.match(jahat)
+    assert time.perf_counter() - mulai < 0.5
